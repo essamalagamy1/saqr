@@ -620,8 +620,12 @@
           </div>
 
           <div class="form-group">
-            <label for="dvrIpInput" style="font-size: 12px; font-weight: 600; color: #cbd5e1; margin-bottom: 4px; display: block;">عنوان IP للـ DVR / NVR</label>
-            <input type="text" id="dvrIpInput" value="192.168.8.57" placeholder="مثال: 192.168.8.57" style="width: 100%; border: 1px solid #334155; background: #0f172a; border-radius: 8px; padding: 8px 12px; color: #fff; font-size: 12px; font-family: monospace;">
+            <label for="dvrIpInput" style="font-size: 12px; font-weight: 600; color: #cbd5e1; margin-bottom: 4px; display: block;">عنوان IP للـ DVR / NVR (تلقائي أو يدوي)</label>
+            <div style="display: flex; gap: 6px;">
+              <input type="text" id="dvrIpInput" value="" placeholder="اتركه فارغاً للاكتشاف التلقائي..." style="flex: 1; border: 1px solid #334155; background: #0f172a; border-radius: 8px; padding: 8px 12px; color: #fff; font-size: 12px; font-family: monospace;">
+              <button type="button" class="btn btn-secondary" id="btnAutoDiscoverDvr" onclick="autoDiscoverDvrIp(false)" style="padding: 6px 10px; font-size: 11px; white-space: nowrap;">🔍 اكتشاف تلقائي</button>
+            </div>
+            <div id="dvrAutoDiscoveryStatus" style="margin-top: 6px; font-size: 11px; color: #94a3b8; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;"></div>
           </div>
 
           <div class="form-group">

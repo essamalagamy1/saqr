@@ -1070,6 +1070,75 @@ async function showDvrModal() {
       branchSelect.innerHTML = '<option value="">الفرع الرئيسي (تلقائي)</option>';
     }
   }
+
+  // Auto-discover DVR/NVR IP on local network in background
+  autoDiscoverDvrIp(true);
+}
+
+let dvrAutoScanInProgress = false;
+
+function selectDiscoveredDvr(ip, brandText = '') {
+  const ipInput = document.getElementById('dvrIpInput');
+  if (ipInput) ipInput.value = ip;
+  const brandSelect = document.getElementById('dvrBrandSelect');
+  if (brandSelect && brandText) {
+    const b = brandText.toLowerCase();
+    if (b.includes('hikvision') || b.includes('hilook') || b.includes('ezviz')) brandSelect.value = 'hikvision';
+    else if (b.includes('dahua')) brandSelect.value = 'dahua';
+    else if (b.includes('onvif')) brandSelect.value = 'onvif';
+  }
+}
+
+async function autoDiscoverDvrIp(silent = false) {
+  if (dvrAutoScanInProgress) return;
+  dvrAutoScanInProgress = true;
+
+  const statusEl = document.getElementById('dvrAutoDiscoveryStatus');
+  const discoverBtn = document.getElementById('btnAutoDiscoverDvr');
+  const ipInput = document.getElementById('dvrIpInput');
+
+  if (discoverBtn) discoverBtn.disabled = true;
+  if (statusEl) {
+    statusEl.innerHTML = '<span style="color:#38bdf8;">⏳ جاري البحث التلقائي عن أجهزة DVR/NVR في الشبكة...</span>';
+  }
+
+  try {
+    const res = await rased.cameras.scanNetwork();
+    const list = (res && res.success && Array.isArray(res.cameras)) ? res.cameras : [];
+    const byIp = new Map();
+    for (const item of list) {
+      if (!item || !item.ip) continue;
+      const cur = byIp.get(item.ip) || { ip: item.ip, count: 0, brand: item.brand || '' };
+      cur.count += 1;
+      if (!cur.brand && item.brand) cur.brand = item.brand;
+      byIp.set(item.ip, cur);
+    }
+
+    const devices = Array.from(byIp.values()).sort((a, b) => b.count - a.count);
+    if (devices.length === 0) {
+      if (statusEl) {
+        statusEl.innerHTML = silent
+          ? '<span>لم يتم اكتشاف DVR تلقائياً — يمكنك كتابة الـ IP أو الضغط على فحص للمحاولة مرة أخرى.</span>'
+          : '<span style="color:#f59e0b;">لم يتم العثور على أجهزة DVR في الشبكة المحلية.</span>';
+      }
+      return;
+    }
+
+    if (ipInput && !ipInput.value.trim()) {
+      selectDiscoveredDvr(devices[0].ip, devices[0].brand);
+    }
+
+    if (statusEl) {
+      statusEl.innerHTML = '<span style="color:#10b981;">تم اكتشاف:</span> ' + devices.map(d =>
+        `<button type="button" onclick="selectDiscoveredDvr('${escapeHtml(d.ip)}', '${escapeHtml(d.brand)}')" style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);color:#34d399;border-radius:6px;padding:2px 8px;font-size:11px;cursor:pointer;font-family:monospace;">${escapeHtml(d.ip)} (${d.count} قناة)</button>`
+      ).join(' ');
+    }
+  } catch {
+    if (statusEl) statusEl.innerHTML = '';
+  } finally {
+    dvrAutoScanInProgress = false;
+    if (discoverBtn) discoverBtn.disabled = false;
+  }
 }
 
 function closeDvrModal() {
@@ -1085,17 +1154,14 @@ async function connectAndFetchDvrChannels() {
   const httpPort = document.getElementById('dvrHttpPortInput') ? parseInt(document.getElementById('dvrHttpPortInput').value, 10) || 80 : 80;
   const rtspPort = document.getElementById('dvrRtspPortInput') ? parseInt(document.getElementById('dvrRtspPortInput').value, 10) || 554 : 554;
 
-  if (!ip) {
-    alert('يرجى إدخال عنوان IP الخاص بجهاز الـ DVR');
-    return;
-  }
-
   const spinner = document.getElementById('dvrFetchSpinner');
   const btnText = document.getElementById('dvrFetchBtnText');
   const btn = document.getElementById('btnConnectDvr');
 
   if (spinner) spinner.style.display = 'inline-block';
-  if (btnText) btnText.textContent = 'جاري الاتصال بالـ DVR وسحب القنوات...';
+  if (btnText) btnText.textContent = ip
+    ? 'جاري الاتصال بالـ DVR وسحب القنوات...'
+    : 'جاري اكتشاف الـ DVR تلقائياً وسحب القنوات...';
   if (btn) btn.disabled = true;
 
   try {
@@ -1110,6 +1176,9 @@ async function connectAndFetchDvrChannels() {
     });
 
     if (res && res.success && res.channels && res.channels.length > 0) {
+      if (!ip && res.device?.ip && document.getElementById('dvrIpInput')) {
+        document.getElementById('dvrIpInput').value = res.device.ip;
+      }
       fetchedDvrChannels = res.channels;
       renderDvrChannels(res);
     } else {

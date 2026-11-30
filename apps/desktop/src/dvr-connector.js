@@ -430,10 +430,43 @@ class DvrConnector {
   }
 
   /**
+   * Auto-discover the primary DVR/NVR IP on the local network when IP is omitted.
+   */
+  async discoverPrimaryDvrIp() {
+    const CameraScanner = require('./camera-scanner');
+    const scanner = new CameraScanner();
+    const results = await scanner.scanNetwork();
+    if (!Array.isArray(results) || results.length === 0) {
+      return null;
+    }
+
+    const byIp = new Map();
+    for (const item of results) {
+      if (!item || !item.ip) continue;
+      const prev = byIp.get(item.ip) || { ip: item.ip, count: 0, brand: item.brand || '' };
+      prev.count += 1;
+      if (!prev.brand && item.brand) prev.brand = item.brand;
+      byIp.set(item.ip, prev);
+    }
+
+    const sorted = Array.from(byIp.values()).sort((a, b) => b.count - a.count);
+    return sorted[0]?.ip || null;
+  }
+
+  /**
    * Main Entrypoint: Auto-Detect and Extract All DVR Channels & Metadata
    */
   async extractDvrChannels({ ip, httpPort = 80, rtspPort = 554, username = 'admin', password = '', brand = 'auto', maxChannels = 16 }) {
-    if (!ip) throw new Error('عنوان IP الخاص بالـ DVR مطلوب');
+    let targetIp = (ip || '').trim();
+    if (!targetIp) {
+      console.log('[DVR-CONNECTOR] 🔍 No IP provided — auto-discovering DVR/NVR on local network...');
+      targetIp = await this.discoverPrimaryDvrIp();
+      if (!targetIp) {
+        throw new Error('لم يتم العثور على أي جهاز DVR/NVR تلقائياً في الشبكة المحلية. يرجى التأكد من توصيل الجهاز أو إدخال عنوان الـ IP يدوياً.');
+      }
+      console.log(`[DVR-CONNECTOR] 📡 Auto-discovered DVR IP: ${targetIp}`);
+    }
+    ip = targetIp;
 
     console.log(`[DVR-CONNECTOR] 🔍 Connecting to DVR at ${ip}:${httpPort || 80} (User: ${username})...`);
 
