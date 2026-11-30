@@ -1,13 +1,14 @@
-// Saqr Lightweight Two-Stage ByteTrack-Style Multi-Object Tracker
-// Associates person detections across CCTV frames using high-confidence first,
-// then low-confidence recovery for brief occlusions.
+// Saqr Two-Stage ByteTrack-Style Multi-Object Tracker
+// Associates person detections across multi-camera CCTV sweeps:
+// Stage 1: High-confidence detections matched by IoU + normalized center distance.
+// Stage 2: Low-confidence recovery for brief occlusions / partial views behind counters.
 
 class CameraPersonTracker {
   constructor(options = {}) {
-    this.highThresh = options.highThresh ?? 0.42;
-    this.lowThresh = options.lowThresh ?? 0.20;
-    this.iouThresh = options.iouThresh ?? 0.25;
-    this.maxAgeMs = options.maxAgeMs ?? 8000;
+    this.highThresh = options.highThresh ?? 0.35;
+    this.lowThresh = options.lowThresh ?? 0.18;
+    this.iouThresh = options.iouThresh ?? 0.20;
+    this.maxAgeMs = options.maxAgeMs ?? 20000;
     this.nextId = 1;
     this.tracks = new Map(); // trackId -> { trackId, box, score, lastSeen, hits }
   }
@@ -26,12 +27,39 @@ class CameraPersonTracker {
     return inter / (areaA + areaB - inter);
   }
 
+  static associationScore(a, b, iouThresh) {
+    const iou = CameraPersonTracker.iou(a, b);
+    if (iou >= iouThresh) return iou;
+
+    // Center-distance + scale-similarity fallback for 1-3s CCTV sweep gaps
+    const aw = Math.max(1, a[2] - a[0]);
+    const ah = Math.max(1, a[3] - a[1]);
+    const bw = Math.max(1, b[2] - b[0]);
+    const bh = Math.max(1, b[3] - b[1]);
+    const diag = Math.hypot((aw + bw) / 2, (ah + bh) / 2);
+    const acx = (a[0] + a[2]) / 2;
+    const acy = (a[1] + a[3]) / 2;
+    const bcx = (b[0] + b[2]) / 2;
+    const bcy = (b[1] + b[3]) / 2;
+    const dist = Math.hypot(acx - bcx, acy - bcy);
+    const sizeRatio = Math.min(aw * ah, bw * bh) / Math.max(aw * ah, bw * bh);
+
+    if (dist <= diag * 0.65 && sizeRatio >= 0.45) {
+      return 0.15 + 0.10 * (1 - dist / (diag * 0.65));
+    }
+    return 0;
+  }
+
   _matchGreedy(trackList, detList) {
     const pairs = [];
     for (let ti = 0; ti < trackList.length; ti++) {
       for (let di = 0; di < detList.length; di++) {
-        const score = CameraPersonTracker.iou(trackList[ti].box, detList[di].box);
-        if (score >= this.iouThresh) {
+        const score = CameraPersonTracker.associationScore(
+          trackList[ti].box,
+          detList[di].box,
+          this.iouThresh
+        );
+        if (score > 0) {
           pairs.push({ ti, di, score });
         }
       }
@@ -59,7 +87,6 @@ class CameraPersonTracker {
    * Returns persons annotated with persistent `trackId`.
    */
   update(personDetections, now = Date.now()) {
-    // Prune expired tracks
     for (const [id, tr] of this.tracks.entries()) {
       if (now - tr.lastSeen > this.maxAgeMs) {
         this.tracks.delete(id);

@@ -19,7 +19,7 @@ DATASET_DIR = GLOVES_DIR / "dataset"
 TRAIN_IMG_DIR = DATASET_DIR / "images" / "train"
 TRAIN_LBL_DIR = DATASET_DIR / "labels" / "train"
 OUTPUT_DIR = GLOVES_DIR / "results" / "gloves_finetune"
-MODELS_DIR = BASE_DIR / "apps" / "desktop" / "models"
+MODELS_DIR = BASE_DIR / "services" / "server-ai" / "models"
 BASE_WEIGHTS = GLOVES_DIR / "weights" / "best.pt"
 HOT_SNAPSHOTS = BASE_DIR / "storage" / "snapshots" / "hot"
 

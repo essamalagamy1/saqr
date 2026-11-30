@@ -6,7 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const sharp = require('/mnt/essam/sites/saqr/apps/desktop/node_modules/sharp');
+const sharp = require('/mnt/essam/sites/saqr/services/server-ai/node_modules/sharp');
 
 const STORAGE_DIR = process.env.SNAPSHOT_STORAGE_DIR || '/mnt/essam/sites/saqr/storage/snapshots';
 const HOT_DIR = path.join(STORAGE_DIR, 'hot');

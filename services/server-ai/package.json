@@ -1,0 +1,14 @@
+{
+  "name": "saqr-server-ai",
+  "version": "1.5.0",
+  "private": true,
+  "description": "Saqr Server-Side Multi-Model AI Detection Service",
+  "main": "src/server-detector.js",
+  "scripts": {
+    "start": "node src/server-detector.js"
+  },
+  "dependencies": {
+    "onnxruntime-node": "^1.21.0",
+    "sharp": "^0.33.5"
+  }
+}

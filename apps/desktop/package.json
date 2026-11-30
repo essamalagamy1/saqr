@@ -1,20 +1,74 @@
 {
   "name": "saqr-edge-agent",
-  "version": "1.4.0",
-  "description": "Saqr Edge Agent — AI-powered camera monitoring for Windows",
+  "version": "1.5.0",
+  "description": "Saqr Edge Agent — Lightweight Windows RTSP Relay & Camera Manager",
   "main": "src/main.js",
   "author": "Saqr",
   "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win --x64"
+  },
   "dependencies": {
-    "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "electron-store": "^8.2.0",
-    "fluent-ffmpeg": "^2.1.3",
     "node-fetch": "^2.7.0",
-    "onnxruntime-node": "^1.21.0",
-    "sharp": "^0.33.5",
     "uuid": "^11.1.0"
   },
-  "optionalDependencies": {
-    "@ffmpeg-installer/win32-x64": "^4.1.0"
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.saqr.edgeagent",
+    "productName": "Saqr Edge Agent",
+    "asar": true,
+    "compression": "normal",
+    "electronLanguages": [
+      "en-US",
+      "ar"
+    ],
+    "files": [
+      "src/**/*",
+      "renderer/**/*",
+      "assets/icon.ico",
+      "assets/icon.png",
+      "package.json",
+      "!models/**",
+      "!dist/**",
+      "!temp/**",
+      "!assets/bin/**"
+    ],
+    "extraResources": [
+      {
+        "from": "assets/bin/ffmpeg.exe",
+        "to": "bin/ffmpeg.exe"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Saqr Edge Agent",
+      "artifactName": "Saqr-Edge-Agent-Setup-${version}.exe"
+    }
   }
 }

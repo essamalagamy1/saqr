@@ -1,16 +1,51 @@
-// Saqr Server-Side AI Detection Service (Fallback Mode)
-// Uses unified DetectionPipeline with ByteTrack & Priority Arbitration
-// Operates as fallback when Edge Agent is not streaming to conserve VPS CPU
+// Saqr Server-Side AI Detection Service (Primary Server AI)
+// Uses unified DetectionPipeline with ByteTrack & Priority Arbitration.
+// Processes live frames relayed by the thin Windows Edge Agent or direct DVR streams.
 
 const AIEngine = require('./ai-engine');
 const DetectionPipeline = require('./detection-pipeline');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const sharp = require('sharp');
 
-const API_BASE = 'http://localhost:8080/api/v1';
-const WEB_BASE = 'http://127.0.0.1:3000';
+const API_BASE = process.env.API_BASE || 'http://localhost:8080/api/v1';
+const WEB_BASE = process.env.WEB_BASE || 'http://127.0.0.1:3000';
 const TRAINING_LOCK_PATH = path.resolve(__dirname, '..', '..', '..', 'storage', 'training_studio', 'active.lock');
+
+function parseActiveModels(cam) {
+  if (Array.isArray(cam.activeModels)) {
+    return cam.activeModels;
+  }
+  if (cam.config) {
+    try {
+      const cfg = typeof cam.config === 'string' ? JSON.parse(cam.config) : cam.config;
+      if (Array.isArray(cfg.activeModels)) {
+        return cfg.activeModels;
+      }
+      if (Array.isArray(cfg.enabled_services)) {
+        const mapped = [];
+        if (cfg.enabled_services.includes('kitchen_ppe') || cfg.enabled_services.includes('face_mask')) mapped.push('face_mask');
+        if (cfg.enabled_services.includes('gloves')) mapped.push('gloves');
+        if (cfg.enabled_services.includes('phone_usage') || cfg.enabled_services.includes('phone')) mapped.push('phone');
+        return mapped;
+      }
+    } catch {}
+  }
+  return [];
+}
+
+async function isCorruptedGrayFrame(buffer) {
+  if (!buffer || buffer.length < 6000) return true;
+  try {
+    const stats = await sharp(buffer).stats();
+    const channels = stats.channels;
+    if (!channels || channels.length < 3) return false;
+    return channels.every(c => Math.abs(c.mean - 128) < 12 && c.stdev < 9.0);
+  } catch {
+    return false;
+  }
+}
 
 class ServerDetector {
   constructor() {
@@ -23,7 +58,7 @@ class ServerDetector {
     this.running = false;
     this.isLoopRunning = false;
     this.sweepCount = 0;
-    this.edgeActiveCameras = new Map(); // cameraId -> lastSeenTimestamp
+    this.lastProcessedFrame = new Map(); // cameraId -> { tsHeader, wallTime }
   }
 
   async login() {
@@ -61,15 +96,10 @@ class ServerDetector {
           return resolve(null);
         }
 
-        // Check if frame came from edge agent and update TTL
-        const edgeHeader = res.headers['x-edge-streamed'];
-        if (edgeHeader) {
-          this.edgeActiveCameras.set(camId, Date.now());
-        }
-
+        const frameTimestamp = res.headers['x-frame-timestamp'] || '';
         const chunks = [];
         res.on('data', c => chunks.push(c));
-        res.on('end', () => resolve(Buffer.concat(chunks)));
+        res.on('end', () => resolve({ buffer: Buffer.concat(chunks), frameTimestamp }));
       });
       req.setTimeout(3500, () => {
         req.destroy();
@@ -116,7 +146,7 @@ class ServerDetector {
           snapshot_url: snapshotUrl || null,
           metadata: JSON.stringify({
             ...(metadata || {}),
-            source: 'saqr-vps-fallback'
+            source: 'saqr-server-ai'
           })
         })
       });
@@ -125,7 +155,7 @@ class ServerDetector {
         if (data.deduplicated) {
           console.log(`[SERVER-AI] ⚡ Throttled duplicate: "${type}" on ${cam.name}`);
         } else {
-          console.log(`[SERVER-AI] 🎯 Fallback alert logged: "${type}" [${severity}] on ${cam.name}`);
+          console.log(`[SERVER-AI] 🎯 Alert logged: "${type}" [${severity}] on ${cam.name}`);
         }
       }
     } catch (e) {
@@ -134,18 +164,18 @@ class ServerDetector {
   }
 
   async start() {
-    console.log('[SERVER-AI] Initializing Saqr Fallback Multi-Model AI Service...');
+    console.log('[SERVER-AI] Initializing Saqr Primary Multi-Model AI Service...');
     await this.login();
     await this.ai.init();
     this.running = true;
 
-    // Detection loop: self-scheduling after each sweep completes (1.5s rest)
     const runSweep = async () => {
       if (!this.running || this.isLoopRunning) return;
       this.isLoopRunning = true;
       try {
         await this.ai.reloadIfUpdated();
         if (!this.token) await this.login();
+
         let camsRes = await fetch(`${API_BASE}/cameras/`, {
           headers: { 'Authorization': `Bearer ${this.token}` }
         });
@@ -155,66 +185,54 @@ class ServerDetector {
             headers: { 'Authorization': `Bearer ${this.token}` }
           });
         }
+
         const camsData = await camsRes.json();
-        const cameras = camsData.data || [];
+        const cameras = (camsData.data || []).filter(cam => parseActiveModels(cam).length > 0);
         this.sweepCount += 1;
+
         let liveFrames = 0;
         let skippedNoFrame = 0;
+        let skippedUnchanged = 0;
+        let skippedGray = 0;
         let detectionsFound = 0;
         let eventsFound = 0;
 
-        for (const cam of cameras) {
-          try {
-            // If Edge Agent is actively streaming this camera (< 60s TTL), skip server inference
-            const edgeLastSeen = this.edgeActiveCameras.get(cam.id);
-            if (edgeLastSeen) {
-              if (Date.now() - edgeLastSeen < 60000) {
-                continue;
-              } else {
-                this.edgeActiveCameras.delete(cam.id); // TTL expired, resume fallback automatically
-              }
-            }
+        // Fetch all active camera frames concurrently to minimize network latency
+        const fetchedResults = await Promise.allSettled(
+          cameras.map(async (cam) => ({ cam, frameData: await this.fetchFrame(cam) }))
+        );
 
-            const frame = await this.fetchFrame(cam);
-            if (!frame || frame.length < 8000) {
+        for (const item of fetchedResults) {
+          if (item.status !== 'fulfilled') continue;
+          const { cam, frameData } = item.value;
+          try {
+            if (!frameData || !frameData.buffer || frameData.buffer.length < 6000) {
               skippedNoFrame += 1;
               continue;
             }
-            liveFrames += 1;
 
-            // Parse active models from camera config strictly based on user selection
-            let activeModels = [];
-            if (Array.isArray(cam.activeModels)) {
-              activeModels = cam.activeModels;
-            } else if (cam.config) {
-              try {
-                const cfg = typeof cam.config === 'string' ? JSON.parse(cam.config) : cam.config;
-                if (Array.isArray(cfg.activeModels)) {
-                  activeModels = cfg.activeModels;
-                } else if (Array.isArray(cfg.enabled_services)) {
-                  activeModels = [];
-                  if (cfg.enabled_services.includes('kitchen_ppe') || cfg.enabled_services.includes('face_mask')) activeModels.push('face_mask');
-                  if (cfg.enabled_services.includes('gloves')) activeModels.push('gloves');
-                  if (cfg.enabled_services.includes('phone_usage') || cfg.enabled_services.includes('phone')) activeModels.push('phone');
-                }
-              } catch {}
-            }
-
-            // If no models are enabled on this camera, skip it immediately!
-            if (!activeModels || activeModels.length === 0) {
+            const now = Date.now();
+            const prev = this.lastProcessedFrame.get(cam.id);
+            if (frameData.frameTimestamp && prev && prev.tsHeader === frameData.frameTimestamp && (now - prev.wallTime) < 4000) {
+              skippedUnchanged += 1;
               continue;
             }
 
-            // 1. Run Multi-Model Detection
-            const { detections, persons, frameWidth, frameHeight } = await this.ai.detect(frame, activeModels);
+            if (await isCorruptedGrayFrame(frameData.buffer)) {
+              skippedGray += 1;
+              continue;
+            }
+
+            this.lastProcessedFrame.set(cam.id, { tsHeader: frameData.frameTimestamp, wallTime: now });
+            liveFrames += 1;
+
+            const activeModels = parseActiveModels(cam);
+            const { detections, persons, frameWidth, frameHeight } = await this.ai.detect(frameData.buffer, activeModels);
             if (!detections || detections.length === 0) continue;
             detectionsFound += detections.length;
 
             const fw = frameWidth || 1280;
             const fh = frameHeight || 720;
-            const now = Date.now();
-
-            // 2. Evaluate Violations
             const events = this.pipeline.evaluateDetections(
               { ...cam, activeModels },
               detections,
@@ -227,8 +245,7 @@ class ServerDetector {
             if (!events || events.length === 0) continue;
             eventsFound += events.length;
 
-            // 3. Upload Snapshot and Post Detection
-            const snapshotUrl = await this.uploadSnapshot(frame, cam.id);
+            const snapshotUrl = await this.uploadSnapshot(frameData.buffer, cam.id);
             for (const ev of events) {
               await this.postDetection(cam, {
                 type: ev.type,
@@ -246,7 +263,7 @@ class ServerDetector {
         }
 
         if (this.sweepCount === 1 || this.sweepCount % 10 === 0) {
-          console.log(`[SERVER-AI] 📡 Sweep #${this.sweepCount}: ${liveFrames} live cameras scanned, ${skippedNoFrame} offline/no-frame, ${detectionsFound} detections, ${eventsFound} events`);
+          console.log(`[SERVER-AI] 📡 Sweep #${this.sweepCount}: ${liveFrames} scanned, ${skippedNoFrame} no-frame, ${skippedUnchanged} cached, ${skippedGray} gray, ${detectionsFound} detections, ${eventsFound} events`);
         }
       } catch (err) {
         console.warn('[SERVER-AI] Loop error:', err.message);
@@ -254,7 +271,7 @@ class ServerDetector {
         this.isLoopRunning = false;
         if (this.running) {
           const isTrainingActive = fs.existsSync(TRAINING_LOCK_PATH);
-          setTimeout(runSweep, isTrainingActive ? 4000 : 1500);
+          setTimeout(runSweep, isTrainingActive ? 4000 : 600);
         }
       }
     };

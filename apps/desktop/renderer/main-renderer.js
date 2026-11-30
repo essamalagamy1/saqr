@@ -45,7 +45,7 @@ function setAgentUI(running) {
     icon.innerHTML = '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>';
     text.textContent = 'إيقاف المراقبة';
     statusDot.className = 'status-dot online';
-    statusText.textContent = 'المراقبة نشطة (YOLOX)';
+    statusText.textContent = 'الربط نشط (Server AI)';
   } else {
     btn.className = 'btn btn-emerald';
     icon.innerHTML = '<polygon points="5 3 19 12 5 21 5 3" fill="currentColor"/>';
@@ -59,7 +59,7 @@ function setAgentUI(running) {
   if (emptyTitle && emptyHint) {
     if (running) {
       emptyTitle.textContent = 'المراقبة نشطة وتعمل الآن';
-      emptyHint.textContent = 'جاري سحب إطارات الكاميرات وتحليلها لحظياً... لا توجد مخالفات حالياً';
+      emptyHint.textContent = 'جاري سحب إطارات الكاميرات وإرسالها للخادم لتحليلها لحظياً... لا توجد مخالفات حالياً';
     } else {
       emptyTitle.textContent = 'المراقبة متوقفة مؤقتاً';
       emptyHint.textContent = 'اضغط على زر "تشغيل المراقبة" بالأعلى لبدء الرصد والتحليل';
@@ -585,7 +585,7 @@ async function loadSettings() {
   const config = await rased.config.getAll();
   document.getElementById('settingsServerUrl').value = config.serverUrl || '';
   document.getElementById('settingsEmail').value = config.email || '';
-  document.getElementById('settingsInterval').value = config.detectionInterval || 3;
+  document.getElementById('settingsInterval').value = config.detectionInterval || 1;
   document.getElementById('settingsAutoStart').checked = !!config.autoStart;
   document.getElementById('settingsMinimizeTray').checked = config.minimizeToTray !== false;
 }
@@ -651,7 +651,7 @@ async function resetSetup() {
 
 document.addEventListener('change', async (e) => {
   if (e.target.id === 'settingsInterval') {
-    const val = parseInt(e.target.value) || 3;
+    const val = Math.max(1, parseInt(e.target.value, 10) || 1);
     await rased.config.set('detectionInterval', val);
   }
   if (e.target.id === 'settingsAutoStart') {

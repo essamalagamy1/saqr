@@ -1,15 +1,16 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "name": "Saqr Edge Agent",
-  "releaseDate": "2026-11-24",
+  "releaseDate": "2026-11-30",
   "asarUrl": "/downloads/app.asar",
   "zipUrl": "/downloads/Saqr-Edge-Agent-Win64.zip",
+  "exeUrl": "/downloads/Saqr-Edge-Agent-Setup-1.5.0.exe",
   "changelog": [
-    "تفعيل معمارية YOLO26 المستقلة: كشف الكمامة، كشف القفازات والأيدي، وكشف الهاتف المحمول",
-    "إمكانية تحديد وتخصيص النماذج لكل كاميرا على حدة مع دعم تشغيل أكثر من نموذج في نفس اللحظة",
-    "تخفيض مساحة حزمة التطبيق والنماذج بنسبة 60% لتسريع الأداء والاستجابة اللحظية",
-    "إلغاء التنبيهات المزعجة (حركة الأفراد والتسكع) والتركيز الحصري على المخالفات الثلاث المستهدفة",
-    "واجهة مستخدم تفاعلية متجاوبة للتبديل اللحظي بين النماذج النشطة في بطاقات الكاميرات"
+    "نقل كافة معالجة الذكاء الاصطناعي والـ ByteTrack إلى السيرفر (Server AI) لتخفيف استهلاك جهاز العميل لأقل من 5%",
+    "تقليص حجم التطبيق للويندوز بأكثر من 50% (إزالة ONNX Runtime و sharp والنماذج المحلية، وتقليص app.asar من 44MB إلى 3.3MB)",
+    "توفير مثبت ويندوز مباشر (.exe) بالإضافة لنسخة الـ ZIP المحمولة",
+    "تفعيل البث بدقة 720p وتحسين موديل الهاتف المحمول (mAP50=0.92) مع دمج COCO + Person-ROI Zoom",
+    "تحسين اتصال Cloudflare Tunnel على ويندوز (فرض IPv4 ومعالجة أخطاء الشبكة)"
   ],
-  "releaseNotes": "v1.4.0: YOLO26 Multi-Model Architecture with Per-Camera Custom Selection"
+  "releaseNotes": "v1.5.0: Lightweight Windows Relay + Primary Server AI + Upgraded Phone/Mask/Gloves Detection"
 }

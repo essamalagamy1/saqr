@@ -8,68 +8,55 @@ const fs = require('fs');
 const JPEG_SOI = Buffer.from([0xFF, 0xD8]);
 const JPEG_EOI = Buffer.from([0xFF, 0xD9]);
 
-let sharpInstance = null;
-try {
-  sharpInstance = require('sharp');
-} catch {}
-
 /**
  * Validates that a JPEG frame is not a corrupted solid-gray decode artifact.
- * When FFmpeg decodes an RTSP frame without reference, missing macroblocks default to Y=128 (gray).
- * In such corrupted frames, mean is ~128 and standard deviation is very low (< 9.0) across all channels.
+ * Uses Electron's built-in Chromium nativeImage decoder (zero external sharp/C++ deps).
  */
 async function isCorruptedOrGrayFrame(buffer) {
   if (!buffer || buffer.length < 5000) return true;
-  if (!sharpInstance) return false;
   try {
-    const stats = await sharpInstance(buffer).stats();
-    const channels = stats.channels;
-    if (!channels || channels.length < 3) return false;
-    const isSolidGray = channels.every(c => Math.abs(c.mean - 128) < 12 && c.stdev < 9.0);
-    return isSolidGray;
+    const { nativeImage } = require('electron');
+    if (!nativeImage) return false;
+    const img = nativeImage.createFromBuffer(buffer);
+    if (img.isEmpty()) return true;
+    const bitmap = img.toBitmap();
+    if (!bitmap || bitmap.length < 16) return false;
+
+    const totalPixels = Math.floor(bitmap.length / 4);
+    const step = Math.max(1, Math.floor(totalPixels / 160));
+    let count = 0;
+    let sum = 0;
+    let sumSq = 0;
+    for (let p = 0; p < totalPixels; p += step) {
+      const idx = p * 4;
+      const lum = (bitmap[idx] + bitmap[idx + 1] + bitmap[idx + 2]) / 3;
+      sum += lum;
+      sumSq += lum * lum;
+      count++;
+    }
+    if (count === 0) return false;
+    const mean = sum / count;
+    const stdev = Math.sqrt(Math.max(0, sumSq / count - mean * mean));
+    return Math.abs(mean - 128) < 12 && stdev < 9.0;
   } catch {
     return false;
   }
 }
 
 /**
- * Resolves the absolute path to the bundled or system FFmpeg binary.
- * Handles packaged Electron (.asar / asar.unpacked / extraResources / AppData fallback).
+ * Resolves the absolute path to the bundled Windows FFmpeg binary.
+ * Handles packaged Electron (.asar / extraResources / AppData fallback).
  */
 function resolveFfmpegPath() {
-  const isWin = process.platform === 'win32';
-  const binaryName = isWin ? 'ffmpeg.exe' : 'ffmpeg';
+  const binaryName = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
 
-  // 1. Packaged Electron extraResources (e.g. resources/bin/ffmpeg.exe)
+  // 1. Packaged Electron extraResources (resources/bin/ffmpeg.exe)
   if (process.resourcesPath) {
     const directBin = path.join(process.resourcesPath, 'bin', binaryName);
     if (fs.existsSync(directBin)) return directBin;
 
     const rootBin = path.join(process.resourcesPath, binaryName);
     if (fs.existsSync(rootBin)) return rootBin;
-
-    // Check asar.unpacked
-    const unpacked = path.join(
-      process.resourcesPath,
-      'app.asar.unpacked',
-      'node_modules',
-      '@ffmpeg-installer',
-      `${process.platform}-${process.arch}`,
-      binaryName
-    );
-    if (fs.existsSync(unpacked)) return unpacked;
-
-    if (isWin) {
-      const unpackedWin = path.join(
-        process.resourcesPath,
-        'app.asar.unpacked',
-        'node_modules',
-        '@ffmpeg-installer',
-        'win32-x64',
-        'ffmpeg.exe'
-      );
-      if (fs.existsSync(unpackedWin)) return unpackedWin;
-    }
   }
 
   // 2. Check userData/bin/ffmpeg.exe (extracted for in-app updates)
@@ -87,47 +74,24 @@ function resolveFfmpegPath() {
   } catch {}
 
   // 3. Try to unpack from bundled asset into userData/bin if on Windows
-  if (isWin && userDataBin) {
-    const possibleBundled = [
-      path.join(__dirname, '..', 'assets', 'bin', 'ffmpeg.exe'),
-      path.join(__dirname, '..', 'node_modules', '@ffmpeg-installer', 'win32-x64', 'ffmpeg.exe')
-    ];
-    for (const src of possibleBundled) {
-      try {
-        if (fs.existsSync(src)) {
-          const binDir = path.dirname(userDataBin);
-          if (!fs.existsSync(binDir)) fs.mkdirSync(binDir, { recursive: true });
-          const buf = fs.readFileSync(src);
-          fs.writeFileSync(userDataBin, buf);
-          return userDataBin;
-        }
-      } catch (err) {
-        console.error('Failed to unpack ffmpeg to userData:', err);
+  if (process.platform === 'win32' && userDataBin) {
+    const src = path.join(__dirname, '..', 'assets', 'bin', 'ffmpeg.exe');
+    try {
+      if (fs.existsSync(src)) {
+        const binDir = path.dirname(userDataBin);
+        if (!fs.existsSync(binDir)) fs.mkdirSync(binDir, { recursive: true });
+        fs.copyFileSync(src, userDataBin);
+        return userDataBin;
       }
+    } catch (err) {
+      console.error('Failed to unpack ffmpeg to userData:', err);
     }
   }
 
-  // 4. Try @ffmpeg-installer/ffmpeg
-  try {
-    let p = require('@ffmpeg-installer/ffmpeg').path;
-    if (p) {
-      const unpackedP = p.replace('app.asar', 'app.asar.unpacked');
-      if (fs.existsSync(unpackedP)) return unpackedP;
-      if (fs.existsSync(p)) return p;
-    }
-  } catch {}
+  // 4. Local development path & system fallback
+  const localBin = path.resolve(__dirname, '..', 'assets', 'bin', binaryName);
+  if (fs.existsSync(localBin)) return localBin;
 
-  // 5. Check relative paths from project root
-  const candidates = [
-    path.resolve(__dirname, '..', 'assets', 'bin', binaryName),
-    path.resolve(__dirname, '..', 'node_modules', '@ffmpeg-installer', `${process.platform}-${process.arch}`, binaryName),
-    path.resolve(__dirname, '..', 'node_modules', '@ffmpeg-installer', 'win32-x64', 'ffmpeg.exe')
-  ];
-  for (const cand of candidates) {
-    if (fs.existsSync(cand)) return cand;
-  }
-
-  // 6. Fallback to system command
   return binaryName;
 }
 

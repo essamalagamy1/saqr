@@ -1076,6 +1076,8 @@ body {
   font-size: 12px;
   margin-bottom: 16px;
   text-align: right;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .loader {

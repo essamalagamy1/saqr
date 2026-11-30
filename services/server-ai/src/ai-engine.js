@@ -551,13 +551,13 @@ class AIEngine {
       if (pw <= 0 || ph <= 0) return false;
 
       if (mode === 'face') {
-        const horizMargin = pw * 0.06;
-        const topMargin = ph * 0.10;
+        const horizMargin = pw * 0.02;
+        const topMargin = ph * 0.12;
         return (
           cx >= (px1 + horizMargin) &&
           cx <= (px2 - horizMargin) &&
           cy >= (py1 - topMargin) &&
-          cy <= (py1 + ph * 0.42)
+          cy <= (py1 + ph * 0.45)
         );
       }
 
@@ -804,12 +804,9 @@ class AIEngine {
     const phoneCustomActive = Boolean(this.manifest?.models?.phone?.studioTrained && this.sessions.phone);
     const hasCoco = Boolean(this.sessions.coco);
     const wantsPhone = activeModels.includes('phone');
-    const useCocoForPhone = !rawMode && wantsPhone && hasCoco && !phoneCustomActive;
+    const useCocoForPhone = !rawMode && wantsPhone && hasCoco;
 
-    const modelsToRun = activeModels.filter(m => {
-      if (m === 'phone' && useCocoForPhone) return false;
-      return Boolean(this.sessions[m]);
-    });
+    const modelsToRun = activeModels.filter(m => Boolean(this.sessions[m]));
 
     if (!hasCoco && modelsToRun.length === 0) {
       return { detections: [], persons: [], frameWidth: origW, frameHeight: origH };
@@ -817,8 +814,10 @@ class AIEngine {
 
     let cocoPersons = null;
     const allDetections = [];
+    const candidatesByModel = {};
+    const confByModel = {};
 
-    // Step 1: In production mode, run COCO person (+ phone) detector first so empty cameras skip domain models
+    // Step 1: In production mode, run COCO person (+ auxiliary cell_phone) detector first
     if (!rawMode && hasCoco) {
       try {
         const out = await this.sessions.coco.run({ images: tensor });
@@ -828,7 +827,7 @@ class AIEngine {
         );
         cocoPersons = persons;
         if (useCocoForPhone && phones.length > 0) {
-          allDetections.push(...phones);
+          candidatesByModel.phone = [...phones];
         }
         if (cocoPersons.length === 0) {
           return { detections: [], persons: [], frameWidth: origW, frameHeight: origH };
@@ -839,8 +838,6 @@ class AIEngine {
     }
 
     // Step 2: Run active custom domain models sequentially on full frame
-    const candidatesByModel = {};
-    const confByModel = {};
     for (const modelKey of modelsToRun) {
       const session = this.sessions[modelKey];
       const spec = MODEL_SPECS[modelKey];
@@ -849,7 +846,7 @@ class AIEngine {
         confLimit = 0.30; // Catch low-confidence translucent white gloves for chromatic verification
       }
       if (!rawMode && modelKey === 'phone' && phoneCustomActive) {
-        confLimit = this.manifest?.models?.phone?.conf ?? 0.35;
+        confLimit = this.manifest?.models?.phone?.conf ?? 0.30;
       }
       confByModel[modelKey] = confLimit;
 
@@ -857,20 +854,21 @@ class AIEngine {
         const out = await session.run({ images: tensor });
         const data = out.output0 ? out.output0.data : out[Object.keys(out)[0]].data;
 
-        candidatesByModel[modelKey] = this._decodeDomainCandidates({
+        const fullCands = this._decodeDomainCandidates({
           modelKey, data, origW, origH, scale, padX, padY, rawRgb, confLimit, rawMode
         });
+        candidatesByModel[modelKey] = [...(candidatesByModel[modelKey] || []), ...fullCands];
       } catch (err) {
         console.warn(`[AI] Inference error on ${modelKey}:`, err.message);
-        candidatesByModel[modelKey] = [];
+        candidatesByModel[modelKey] = candidatesByModel[modelKey] || [];
       }
     }
 
-    // Step 3: Shared Person-ROI zoomed rescue for face_mask, gloves, and phone on 640x360 CCTV frames
+    // Step 3: Shared Person-ROI zoomed rescue for face_mask, gloves, and phone on CCTV frames
     if (!rawMode && cocoPersons && cocoPersons.length > 0 && modelsToRun.length > 0) {
       const sharp = require('sharp');
       const targetPersons = [...cocoPersons]
-        .filter(p => (p.box[2] - p.box[0]) >= 28 && (p.box[3] - p.box[1]) >= 50)
+        .filter(p => (p.box[2] - p.box[0]) >= 20 && (p.box[3] - p.box[1]) >= 35)
         .sort((a, b) => ((b.box[2] - b.box[0]) * (b.box[3] - b.box[1])) - ((a.box[2] - a.box[0]) * (a.box[3] - a.box[1])))
         .slice(0, 3);
 
@@ -886,14 +884,14 @@ class AIEngine {
           const pw = px2 - px1;
           const ph = py2 - py1;
           const pcx = (px1 + px2) / 2;
-          const side = Math.max(160, Math.round(Math.max(pw * 1.6, ph * 0.85)));
+          const side = Math.max(160, Math.round(Math.max(pw * 1.75, ph * 0.92)));
           const cx1 = Math.max(0, Math.min(origW - side, Math.round(pcx - side / 2)));
-          const cy1 = Math.max(0, Math.round(py1 - side * 0.12));
+          const cy1 = Math.max(0, Math.round(py1 - side * 0.10));
           const cx2 = Math.min(origW, cx1 + side);
           const cy2 = Math.min(origH, cy1 + side);
           const cw = cx2 - cx1;
           const ch = cy2 - cy1;
-          if (cw < 48 || ch < 48) continue;
+          if (cw < 40 || ch < 40) continue;
 
           const cScale = 640.0 / Math.max(cw, ch);
           const cNewW = Math.round(cw * cScale);
@@ -920,6 +918,7 @@ class AIEngine {
             try {
               const cropOut = await this.sessions[modelKey].run({ images: cropTensor });
               const cropData = cropOut.output0 ? cropOut.output0.data : cropOut[Object.keys(cropOut)[0]].data;
+              const roiConf = Math.min(confByModel[modelKey], modelKey === 'phone' ? 0.24 : 0.32);
               const cropCands = this._decodeDomainCandidates({
                 modelKey,
                 data: cropData,
@@ -929,7 +928,7 @@ class AIEngine {
                 padX: cPadX,
                 padY: cPadY,
                 rawRgb: cropRaw,
-                confLimit: Math.min(confByModel[modelKey], 0.32),
+                confLimit: roiConf,
                 rawMode: false,
                 offsetX: cx1,
                 offsetY: cy1,
@@ -947,7 +946,13 @@ class AIEngine {
       }
     }
 
-    for (const modelKey of modelsToRun) {
+    // Ensure any COCO-only phone detections are still included even if phone.onnx session failed to load
+    const mergedModels = new Set(modelsToRun);
+    if (candidatesByModel.phone && !mergedModels.has('phone')) {
+      mergedModels.add('phone');
+    }
+
+    for (const modelKey of mergedModels) {
       const candidates = candidatesByModel[modelKey] || [];
       const nmsIou = (!rawMode && modelKey === 'gloves') ? 0.15 : this.nmsThreshold;
       const minCenterDist = (!rawMode && modelKey === 'gloves') ? 70 : 0;

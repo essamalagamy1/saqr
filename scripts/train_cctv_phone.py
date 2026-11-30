@@ -1,4 +1,4 @@
-https://feels-detector-telescope-uses.trycloudflare.com/detections#!/usr/bin/env python3
+#!/usr/bin/env python3
 """
 Senior CV Training Pipeline: Multi-Scale CCTV Handheld Phone Detector (YOLO26n -> ONNX)
 Solves scale mismatch from close-up Datacluster phone datasets by generating realistic
@@ -24,11 +24,13 @@ PHONE_DS = ROOT / "computer-vision" / "phone_detection" / "dataset"
 HOT_SNAPS = ROOT / "storage" / "snapshots" / "hot"
 STUDIO_SAMPLE = ROOT / "storage" / "training_studio" / "jobs" / "job_1795570372795_9f8cde" / "samples" / "img_001.png"
 STUDIO_META = STUDIO_SAMPLE.with_suffix(".meta.json")
+D2_BACK_SAMPLE = HOT_SNAPS / "server_8dce7bbe-b5fe-438f-90a7-45f3be74ef86_1795757216322.jpg"
 OUT_DS = ROOT / "storage" / "training_studio" / "cctv_phone_dataset"
 RUN_DIR = ROOT / "storage" / "training_studio" / "cctv_phone_runs"
-MODELS_DIR = ROOT / "apps" / "desktop" / "models"
+MODELS_DIR = ROOT / "services" / "server-ai" / "models"
 MANIFEST_PATH = MODELS_DIR / "studio_manifest.json"
-BASE_PT = ROOT / "yolo26n.pt"
+PROD_PHONE_PT = ROOT / "computer-vision" / "phone_detection" / "weights" / "best.pt"
+BASE_PT = PROD_PHONE_PT if PROD_PHONE_PT.exists() else (ROOT / "yolo26n.pt")
 
 
 def extract_phone_crops(img_dir: Path, lbl_dir: Path):
@@ -223,6 +225,43 @@ def build_dataset():
             with open(OUT_DS / "labels" / "train" / f"{stem}.txt", "w") as f:
                 f.write(f"0 {nbx:.6f} {nby:.6f} {nbw:.6f} {nbh:.6f}\n")
 
+    # 2b. Add real D2 back-worker handheld phone sample (full + Person-ROI zoomed crops)
+    if D2_BACK_SAMPLE.exists():
+        d2_img = cv2.imread(str(D2_BACK_SAMPLE))
+        if d2_img is not None:
+            dh, dw = d2_img.shape[:2]
+            # Exact handheld box on 640x360: [182, 203, 197, 216]
+            px1, py1, px2, py2 = 182, 203, 197, 216
+            for v in range(16):
+                cur = d2_img.copy()
+                lx1, ly1, lx2, ly2 = px1, py1, px2, py2
+                if v % 2 == 1:
+                    cur = cv2.flip(cur, 1)
+                    lx1, lx2 = dw - px2, dw - px1
+                if v >= 2:
+                    # Simulate Person-ROI crop matching ai-engine.js Step 3 zoom scale
+                    crop_x1 = max(0, min(lx1 - 25, random.randint(max(0, lx1 - 70), max(0, lx1 - 25))))
+                    crop_y1 = max(0, min(ly1 - 25, random.randint(max(0, ly1 - 70), max(0, ly1 - 25))))
+                    crop_x2 = min(dw, max(lx2 + 25, random.randint(min(dw, lx2 + 25), min(dw, lx2 + 80))))
+                    crop_y2 = min(dh, max(ly2 + 25, random.randint(min(dh, ly2 + 25), min(dh, ly2 + 80))))
+                    cur = cur[crop_y1:crop_y2, crop_x1:crop_x2]
+                    lx1 -= crop_x1; lx2 -= crop_x1
+                    ly1 -= crop_y1; ly2 -= crop_y1
+                ch, cw = cur.shape[:2]
+                if cw < 48 or ch < 48:
+                    continue
+                alpha = random.uniform(0.88, 1.15)
+                beta = random.uniform(-10, 12)
+                cur = np.clip(alpha * cur + beta, 0, 255).astype(np.uint8)
+                nbx = ((lx1 + lx2) / 2.0) / cw
+                nby = ((ly1 + ly2) / 2.0) / ch
+                nbw = (lx2 - lx1) / cw
+                nbh = (ly2 - ly1) / ch
+                stem = f"real_d2_back_phone_{v:02d}"
+                cv2.imwrite(str(OUT_DS / "images" / "train" / f"{stem}.jpg"), cur)
+                with open(OUT_DS / "labels" / "train" / f"{stem}.txt", "w") as f:
+                    f.write(f"0 {nbx:.6f} {nby:.6f} {nbw:.6f} {nbh:.6f}\n")
+
     # 3. Build held-out validation set (40 CCTV-scale positives + 25 hard negatives)
     for i in range(40):
         bg = random.choice(va_bg_imgs)
@@ -262,7 +301,7 @@ def train_and_export(yaml_path: Path):
     model = YOLO(str(BASE_PT))
     model.train(
         data=str(yaml_path),
-        epochs=32,
+        epochs=12,
         batch=16,
         imgsz=640,
         device="0",
@@ -272,7 +311,7 @@ def train_and_export(yaml_path: Path):
         mosaic=0.35,
         scale=0.35,
         fliplr=0.5,
-        lr0=0.002,
+        lr0=0.0008,
         cos_lr=True,
         amp=True,
         workers=2,

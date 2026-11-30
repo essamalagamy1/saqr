@@ -1,5 +1,19 @@
 // Saqr Edge Agent — API Client
 const fetch = require('node-fetch');
+const http = require('http');
+const https = require('https');
+
+const httpAgent = new http.Agent({ keepAlive: true, family: 4 });
+const httpsAgent = new https.Agent({ keepAlive: true, family: 4 });
+
+function safeFetch(url, options = {}) {
+  const isHttps = String(url).startsWith('https://');
+  return fetch(url, {
+    timeout: 15000,
+    agent: isHttps ? httpsAgent : httpAgent,
+    ...options,
+  });
+}
 
 class ApiClient {
   constructor(serverUrl, accessToken = null) {
@@ -29,7 +43,7 @@ class ApiClient {
 
   async login(email, password) {
     let url = `${this.baseUrl}/auth/login`;
-    let res = await fetch(url, {
+    let res = await safeFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
@@ -37,18 +51,18 @@ class ApiClient {
       // If port 3000 failed or was unreachable, fallback to port 8080
       if (this.serverUrl.includes(':3000')) {
         const fallbackUrl = this.serverUrl.replace(':3000', ':8080');
-        return fetch(`${fallbackUrl}/api/v1/auth/login`, {
+        return safeFetch(`${fallbackUrl}/api/v1/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, password }),
         });
       }
-      throw err;
+      throw new Error(`تعذر الاتصال بالخادم (${err.code || 'NETWORK'}): ${err.message}`);
     });
 
     if (res.status === 404 && this.serverUrl.includes(':3000')) {
       const fallbackUrl = this.serverUrl.replace(':3000', ':8080');
-      res = await fetch(`${fallbackUrl}/api/v1/auth/login`, {
+      res = await safeFetch(`${fallbackUrl}/api/v1/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
@@ -82,7 +96,7 @@ class ApiClient {
 
   async refreshToken(refreshToken) {
     const url = `${this.baseUrl}/auth/refresh`;
-    const res = await fetch(url, {
+    const res = await safeFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh_token: refreshToken }),
@@ -106,7 +120,7 @@ class ApiClient {
   }
 
   async getCameras() {
-    const res = await fetch(`${this.baseUrl}/cameras`, {
+    const res = await safeFetch(`${this.baseUrl}/cameras`, {
       headers: this.headers,
     });
     if (!res.ok) throw new Error(`Failed to fetch cameras (${res.status})`);
@@ -115,7 +129,7 @@ class ApiClient {
   }
 
   async getBranches() {
-    const res = await fetch(`${this.baseUrl}/branches`, {
+    const res = await safeFetch(`${this.baseUrl}/branches`, {
       headers: this.headers,
     });
     if (!res.ok) throw new Error(`Failed to fetch branches (${res.status})`);
@@ -153,7 +167,7 @@ class ApiClient {
       status: camera.enabled !== false ? 'active' : 'disconnected',
     };
 
-    const res = await fetch(`${this.baseUrl}/cameras`, {
+    const res = await safeFetch(`${this.baseUrl}/cameras`, {
       method: 'POST',
       headers: this.headers,
       body: JSON.stringify(payload),
@@ -170,7 +184,7 @@ class ApiClient {
 
   async deleteCamera(id) {
     try {
-      const res = await fetch(`${this.baseUrl}/cameras/${id}`, {
+      const res = await safeFetch(`${this.baseUrl}/cameras/${id}`, {
         method: 'DELETE',
         headers: this.headers,
       });
@@ -188,13 +202,14 @@ class ApiClient {
         cleanServer = cleanServer.replace(':8080', ':3000');
       }
       const url = `${cleanServer}/api/cameras/stream`;
-      await fetch(url, {
+      await safeFetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/octet-stream',
           'x-camera-id': cameraId || '',
           'x-camera-ip': cameraIp || '',
           'x-camera-channel': cameraChannel || 'CH1',
+          'x-edge-relay': '1',
         },
         body: frameBuffer,
         timeout: 5000,
@@ -218,7 +233,7 @@ class ApiClient {
         cleanServer = cleanServer.replace(':8080', ':3000');
       }
       const url = `${cleanServer}/api/cameras/snapshot`;
-      const res = await fetch(url, {
+      const res = await safeFetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/octet-stream',
@@ -235,8 +250,18 @@ class ApiClient {
     }
   }
 
+  async getRecentDetections(limit = 15) {
+    const res = await safeFetch(`${this.baseUrl}/detections?limit=${limit}`, {
+      headers: this.headers,
+      timeout: 8000,
+    });
+    if (!res.ok) throw new Error(`Failed to fetch detections (${res.status})`);
+    const data = await res.json();
+    return data.data || [];
+  }
+
   async postDetection(detection) {
-    const res = await fetch(`${this.baseUrl}/detections/ingest`, {
+    const res = await safeFetch(`${this.baseUrl}/detections/ingest`, {
       method: 'POST',
       headers: this.headers,
       body: JSON.stringify(detection),
@@ -250,11 +275,11 @@ class ApiClient {
 
   async healthCheck() {
     try {
-      const res = await fetch(`${this.serverUrl}/health`, { timeout: 5000 });
+      const res = await safeFetch(`${this.serverUrl}/health`, { timeout: 5000 });
       return res.ok;
     } catch {
       try {
-        const res = await fetch(`${this.baseUrl}/cameras/`, {
+        const res = await safeFetch(`${this.baseUrl}/cameras/`, {
           headers: this.headers,
           timeout: 5000,
         });

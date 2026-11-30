@@ -21,7 +21,7 @@ from pathlib import Path
 SAQR_ROOT = Path(__file__).resolve().parent.parent
 CV_DIR = SAQR_ROOT / "computer-vision"
 STUDIO_DIR = SAQR_ROOT / "storage" / "training_studio"
-MODELS_DIR = SAQR_ROOT / "apps" / "desktop" / "models"
+MODELS_DIR = SAQR_ROOT / "services" / "server-ai" / "models"
 LOCK_FILE = STUDIO_DIR / "active.lock"
 MANIFEST_FILE = MODELS_DIR / "studio_manifest.json"
 RELOAD_SIGNAL = MODELS_DIR / ".reload_signal"

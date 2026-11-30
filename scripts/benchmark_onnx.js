@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const AIEngine = require('../apps/desktop/src/ai-engine');
+const AIEngine = require('../services/server-ai/src/ai-engine');
 
 function percentile(sorted, p) {
   if (sorted.length === 0) return 0;

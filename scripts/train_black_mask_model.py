@@ -18,7 +18,7 @@ DATASET_DIR = BASE_DIR / "computer-vision" / "face_mask" / "dataset"
 TRAIN_IMG_DIR = DATASET_DIR / "images" / "train"
 TRAIN_LBL_DIR = DATASET_DIR / "labels" / "train"
 OUTPUT_DIR = BASE_DIR / "computer-vision" / "face_mask" / "results" / "black_mask_finetune"
-MODELS_DIR = BASE_DIR / "apps" / "desktop" / "models"
+MODELS_DIR = BASE_DIR / "services" / "server-ai" / "models"
 BASE_WEIGHTS = BASE_DIR / "computer-vision" / "face_mask" / "weights" / "best.pt"
 
 def apply_black_mask_augmentation():

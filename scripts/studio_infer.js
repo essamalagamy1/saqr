@@ -14,17 +14,18 @@ const fs = require('fs');
 const Module = require('module');
 
 const SAQR_ROOT = path.resolve(__dirname, '..');
+const SERVER_AI_NODE_MODULES = path.join(SAQR_ROOT, 'services', 'server-ai', 'node_modules');
 const DESKTOP_NODE_MODULES = path.join(SAQR_ROOT, 'apps', 'desktop', 'node_modules');
 const ROOT_NODE_MODULES = path.join(SAQR_ROOT, 'node_modules');
 
 // Ensure sharp & onnxruntime-node resolve cleanly regardless of caller CWD
-const extraPaths = [DESKTOP_NODE_MODULES, ROOT_NODE_MODULES].filter(p => fs.existsSync(p));
+const extraPaths = [SERVER_AI_NODE_MODULES, DESKTOP_NODE_MODULES, ROOT_NODE_MODULES].filter(p => fs.existsSync(p));
 if (extraPaths.length > 0) {
   process.env.NODE_PATH = [process.env.NODE_PATH, ...extraPaths].filter(Boolean).join(path.delimiter);
   Module._initPaths();
 }
 
-const AIEngine = require(path.join(SAQR_ROOT, 'apps', 'desktop', 'src', 'ai-engine.js'));
+const AIEngine = require(path.join(SAQR_ROOT, 'services', 'server-ai', 'src', 'ai-engine.js'));
 
 const MODEL_CLASS_INFO = {
   face_mask: {

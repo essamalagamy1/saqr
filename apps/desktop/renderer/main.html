@@ -94,9 +94,9 @@
       <div class="page active" id="page-dashboard">
         <div class="page-header">
           <div>
-            <h2>مراقبة الشبكة المحلية</h2>
+            <h2>ربط الشبكة المحلية بالخادم السحابي</h2>
             <p class="page-subtitle">
-              معالجة بث الكاميرات محلياً بنماذج YOLO26 (الكمامة، القفازات، الهاتف) مع إمكانية تشغيل أكثر من نموذج في نفس اللحظة
+              التقاط بث الكاميرات وإرساله للخادم لتشغيل نماذج الذكاء الاصطناعي (الكمامة، القفازات، الهاتف) مركزياً بأقصى سرعة وخفة على جهازك
             </p>
           </div>
           <div class="agent-control">
@@ -337,11 +337,11 @@
 
         <!-- Detection Settings -->
         <div class="settings-section">
-          <h3>محرك الذكاء الاصطناعي (YOLO26 Multi-Model Inference)</h3>
+          <h3>مزامنة البث مع الذكاء الاصطناعي السحابي (Server AI)</h3>
           <div class="form-group">
-            <label for="settingsInterval">معدل التقاط الإطارات (ثانية لكل كاميرا)</label>
-            <input type="number" id="settingsInterval" min="1" max="60" value="3" style="max-width: 150px;">
-            <small class="form-hint">القيمة الافتراضية (3 ثوانٍ) تضمن تحليلاً عالي الدقة مع استهلاك متواضع جداً للمعالج والذاكرة.</small>
+            <label for="settingsInterval">الفاصل الزمني لرفع الإطارات للسيرفر (ثانية لكل كاميرا)</label>
+            <input type="number" id="settingsInterval" min="1" max="30" value="1" style="max-width: 150px;">
+            <small class="form-hint">القيمة الافتراضية (1 ثانية) ترسل إطارات عالية الوضوح للخادم ليتم تحليلها فورياً دون استهلاك معالج جهازك.</small>
           </div>
         </div>
 
