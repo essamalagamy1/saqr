@@ -370,13 +370,15 @@ class CameraWorker {
         '-hide_banner',
         '-rtsp_transport', 'tcp',
         '-stimeout', '8000000', // 8s socket timeout
+        '-threads', '1',
+        '-skip_frame', 'nokey', // Decode keyframes only (~90% less CPU on Windows)
         '-fflags', '+discardcorrupt+nobuffer',
         '-flags', 'low_delay',
-        '-analyzeduration', '2500000',
-        '-probesize', '3000000',
+        '-analyzeduration', '2000000',
+        '-probesize', '2000000',
         '-i', rtspUrl,
         '-vf', `fps=${targetFps},scale='min(1280,iw)':-2`,
-        '-q:v', '3',
+        '-q:v', '5',
         '-f', 'image2pipe',
         '-vcodec', 'mjpeg',
         'pipe:1'
@@ -447,6 +449,11 @@ class CameraWorker {
         proc = null;
         healthyFrames = 0;
         if (!isActive) return;
+        if (/401\s+Unauthorized|403\s+Forbidden|locked|Illegal Login/i.test(lastStderr)) {
+          console.error(`[CAMERA] Auth/Lockout detected on camera ${cameraId}. Pausing retries for 22m to prevent DVR lock.`);
+          reconnectTimer = setTimeout(startPersistentFfmpeg, 22 * 60 * 1000);
+          return;
+        }
         const delayMs = getReconnectDelayMs();
         console.warn(`[CAMERA] Persistent FFmpeg stream ended for camera ${cameraId} (code=${code}). Reconnecting in ${Math.round(delayMs / 1000)}s... ${lastStderr.slice(-100)}`);
         reconnectTimer = setTimeout(startPersistentFfmpeg, delayMs);

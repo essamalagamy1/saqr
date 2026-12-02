@@ -211,13 +211,20 @@ function stopAgent() {
   }
 }
 
+let reloadDebounceTimer = null;
 function reloadAgentIfRunning() {
   if (agentWorker && agentWorker.running) {
-    try {
-      agentWorker.reloadCameras();
-    } catch (err) {
-      console.warn('[AGENT] Failed to reload cameras:', err.message);
-    }
+    if (reloadDebounceTimer) clearTimeout(reloadDebounceTimer);
+    reloadDebounceTimer = setTimeout(() => {
+      reloadDebounceTimer = null;
+      if (agentWorker && agentWorker.running) {
+        try {
+          agentWorker.reloadCameras();
+        } catch (err) {
+          console.warn('[AGENT] Failed to reload cameras:', err.message);
+        }
+      }
+    }, 800);
   }
 }
 

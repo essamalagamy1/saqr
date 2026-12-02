@@ -202,7 +202,7 @@ class ApiClient {
         cleanServer = cleanServer.replace(':8080', ':3000');
       }
       const url = `${cleanServer}/api/cameras/stream`;
-      await safeFetch(url, {
+      const res = await safeFetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/octet-stream',
@@ -212,10 +212,17 @@ class ApiClient {
           'x-edge-relay': '1',
         },
         body: frameBuffer,
-        timeout: 5000,
+        timeout: 12000,
       });
-    } catch {
-      // Non-blocking upload
+      if (!res.ok) {
+        throw new Error(`Stream upload HTTP ${res.status}`);
+      }
+    } catch (err) {
+      if (!this._lastUploadErr || Date.now() - this._lastUploadErr > 15000) {
+        this._lastUploadErr = Date.now();
+        console.warn('[API] Stream upload error:', err.message);
+      }
+      throw err;
     }
   }
 

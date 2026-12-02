@@ -116,12 +116,8 @@ class DvrConnector {
 
       socket.connect(port || 554, ip, () => {
         const rtspUrl = `rtsp://${ip}:${port || 554}${pathStr}`;
-        let authHeader = '';
-        if (username && password) {
-          const b64 = Buffer.from(`${username}:${password}`).toString('base64');
-          authHeader = `Authorization: Basic ${b64}\r\n`;
-        }
-        const reqStr = `DESCRIBE ${rtspUrl} RTSP/1.0\r\nCSeq: 1\r\n${authHeader}Accept: application/sdp\r\n\r\n`;
+        // Probe without Basic credentials to prevent Hikvision/Dahua 401 lockout
+        const reqStr = `DESCRIBE ${rtspUrl} RTSP/1.0\r\nCSeq: 1\r\nAccept: application/sdp\r\n\r\n`;
         socket.write(reqStr);
       });
 

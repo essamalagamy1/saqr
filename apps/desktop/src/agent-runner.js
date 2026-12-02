@@ -15,6 +15,7 @@ class AgentRunner {
     this.cameraBusy = new Map(); // cameraId -> boolean
     this.lastFrameUpload = new Map(); // cameraId -> timestamp
     this.seenDetectionIds = new Set();
+    this.pendingTimers = [];
     this.pollTimer = null;
     this.stats = {
       framesProcessed: 0,
@@ -40,9 +41,17 @@ class AgentRunner {
     this._startDetectionPoller();
   }
 
+  _clearPendingTimers() {
+    for (const t of this.pendingTimers) {
+      clearTimeout(t);
+    }
+    this.pendingTimers = [];
+  }
+
   reloadCameras() {
     if (!this.running) return;
     console.log('[AGENT] Refreshing active camera relays...');
+    this._clearPendingTimers();
     this.cameraWorker.stopAll();
     this.cameraBusy.clear();
 
@@ -56,12 +65,14 @@ class AgentRunner {
       return;
     }
 
-    console.log(`[AGENT] Starting 1 FPS RTSP capture (up to 720p) for ${cameras.length} camera(s)...`);
+    const useSubByScale = cameras.length > 6;
+    const captureFps = cameras.length > 8 ? 0.5 : 1;
+    console.log(`[AGENT] Starting ${captureFps} FPS RTSP capture (${useSubByScale ? 'Sub-Stream for multi-channel DVR' : '720p Main-Stream'}) for ${cameras.length} camera(s)...`);
 
     let delay = 0;
     for (const camera of cameras) {
-      // Prefer main stream (capped at 1280x720 by ffmpeg) for crisp hand/phone/mask AI detection on server
-      let streamUrl = camera.useSubStream
+      // Use Sub-Stream when >6 cameras (prevents Hikvision/Dahua DVR session exhaustion & upload saturation)
+      let streamUrl = (camera.useSubStream || useSubByScale)
         ? (camera.subRtspUrl || camera.rtspUrl)
         : (camera.rtspUrl || camera.subRtspUrl);
       if (!streamUrl) continue;
@@ -73,7 +84,7 @@ class AgentRunner {
         }
       }
 
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (!this.running) return;
         const sanitizedUrl = streamUrl.replace(/\/\/[^@]+@/, '//***:***@');
         console.log(`[AGENT] 🎥 Activating cloud relay stream: ${camera.name} (${sanitizedUrl})`);
@@ -81,14 +92,15 @@ class AgentRunner {
         this.cameraWorker.startCapture(
           camera.id,
           streamUrl,
-          1, // 1 FPS relay — light on Windows & network, fast enough for server AI sweeps
+          captureFps,
           async (cameraId, frameBuffer) => {
             if (!this.running) return;
             await this._relayFrame(camera, frameBuffer);
           }
         );
       }, delay);
-      delay += 350;
+      this.pendingTimers.push(timer);
+      delay += 500;
     }
   }
 
@@ -180,6 +192,7 @@ class AgentRunner {
 
   stop() {
     this.running = false;
+    this._clearPendingTimers();
     if (this.pollTimer) {
       clearInterval(this.pollTimer);
       this.pollTimer = null;

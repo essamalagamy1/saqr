@@ -1303,15 +1303,14 @@ async function importSelectedDvrChannels() {
 
   closeDvrModal();
   loadCameras();
-  rased.cameras.syncAllToCloud().catch(() => {});
+  await rased.cameras.syncAllToCloud().catch(() => {});
 
-  // Auto-start or reload capture agent immediately
-  if (!agentRunning) {
-    await rased.agent.start().catch(() => {});
-    setAgentUI(true);
-  } else {
-    rased.agent.reloadCameras().catch(() => {});
+  // Auto-start or restart capture agent with synced server IDs
+  if (agentRunning) {
+    await rased.agent.stop().catch(() => {});
   }
+  await rased.agent.start().catch(() => {});
+  setAgentUI(true);
 
   alert(`✅ تم استيراد وتفعيل ${added} كاميرا من جهاز الـ DVR بنجاح ومزامنتها مع منصة صقر! الكاميرات الآن تعمل وتستقبل التحليل الذكي.`);
 }
@@ -1480,8 +1479,8 @@ async function init() {
   // Auto-sync cameras from server in background on launch
   setTimeout(() => fetchServerCameras(true), 1500);
 
-  // Periodic auto-sync cameras from server every 15 seconds
-  setInterval(() => fetchServerCameras(true), 15000);
+  // Periodic auto-sync cameras from server every 60 seconds
+  setInterval(() => fetchServerCameras(true), 60000);
 
   // Background check for updates without opening modal
   setTimeout(() => checkAppUpdates(false), 2500);
