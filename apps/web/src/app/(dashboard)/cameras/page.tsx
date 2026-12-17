@@ -77,7 +77,7 @@ export default function CamerasPage() {
   const [dvrDeviceInfo, setDvrDeviceInfo] = useState<{ model?: string; totalChannels?: number } | null>(null);
   const [dvrChannels, setDvrChannels] = useState<DvrChannelItem[]>([]);
   const [dvrForm, setDvrForm] = useState({
-    ip: '192.168.8.57',
+    ip: '',
     port: 80,
     rtspPort: 554,
     username: 'admin',
@@ -754,7 +754,7 @@ export default function CamerasPage() {
                         {getCameraRoleBadge(cam)}
                       </td>
                       <td className="px-5 py-3.5 font-mono text-slate-400">
-                        {(cam.dvr_ip || (cam.rtsp_url ? (cam.rtsp_url.match(/@?([0-9.]+)/)?.[1] || '') : '')) || '192.168.8.234'} • {cam.dvr_channel || 'CH1'}
+                        {(cam.dvr_ip || (cam.rtsp_url ? (cam.rtsp_url.match(/@?([0-9.]+)/)?.[1] || '') : '')) || '—'} • {cam.dvr_channel || 'CH1'}
                       </td>
                       <td className="px-5 py-3.5 font-mono uppercase">{cam.protocol || 'RTSP'}</td>
                       <td className="px-5 py-3.5">

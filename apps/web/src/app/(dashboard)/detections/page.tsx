@@ -1014,7 +1014,7 @@ function DetectionsContent() {
                       <span className="bg-slate-950/85 text-[10px] font-mono px-2 py-0.5 rounded border border-slate-800 flex items-center gap-1.5">
                         <span className="text-amber-400 font-bold flex items-center gap-1">
                           <Building2 className="h-3 w-3 text-amber-400" />
-                          {item.branch_name || 'فرع القاهرة الجديدة'}
+                          {item.branch_name || 'الفرع الرئيسي'}
                         </span>
                         <span className="text-slate-600">•</span>
                         <span className="text-slate-300">{item.camera_name || 'Camera 01'}</span>
@@ -1094,7 +1094,7 @@ function DetectionsContent() {
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[11px] font-bold text-amber-300">
                         <Building2 className="h-3 w-3 text-amber-400" />
-                        <span>الفرع: {item.branch_name || 'فرع القاهرة الجديدة'}</span>
+                        <span>الفرع: {item.branch_name || 'الفرع الرئيسي'}</span>
                       </span>
                       <span className="text-[11px] text-slate-400 font-medium">
                         • {item.camera_name || 'كاميرا 1'}

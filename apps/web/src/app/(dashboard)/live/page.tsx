@@ -43,7 +43,7 @@ export default function LiveFeedsPage() {
       const match = cam.rtsp_url.match(/@?([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})/);
       if (match) return match[1];
     }
-    return '192.168.8.72';
+    return '';
   };
 
   const getMaskedRtsp = (cam: CameraItem) => {
@@ -104,7 +104,7 @@ export default function LiveFeedsPage() {
             </span>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            مراقبة حية لحظية منخفضة التأخير لمسجلات وقنوات الـ RTSP المحلية
+            مراقبة حية لحظية منخفضة التأخير لمسجلات وقنوات الـ RTSP
           </p>
         </div>
 

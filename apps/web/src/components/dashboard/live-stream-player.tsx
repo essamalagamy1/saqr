@@ -16,14 +16,14 @@ interface LiveStreamPlayerProps {
 export function LiveStreamPlayer({
   cameraId,
   cameraName = 'Camera Live',
-  ip = '192.168.8.72',
+  ip = '',
   channel = 'CH1',
   className = 'w-full h-full select-none',
   intervalMs = 1500,
   refreshTick = 0,
   objectFit = 'cover',
 }: LiveStreamPlayerProps) {
-  const cleanIp = ip && ip.trim() ? ip.trim() : '192.168.8.72';
+  const cleanIp = ip && ip.trim() ? ip.trim() : '';
   const cleanCh = channel && channel.trim() ? channel.trim() : 'CH1';
 
   const buildUrl = () => {

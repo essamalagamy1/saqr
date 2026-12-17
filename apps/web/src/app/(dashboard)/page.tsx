@@ -239,7 +239,7 @@ export default function DashboardPage() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             {liveCameras.slice(0, 4).map((cam) => {
-              const ip = cam.dvr_ip || '192.168.8.57';
+              const ip = cam.dvr_ip || '';
               const ch = cam.dvr_channel || 'CH1';
               return (
                 <Link

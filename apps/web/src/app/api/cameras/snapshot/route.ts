@@ -4,7 +4,7 @@ import path from 'path';
 
 export const dynamic = 'force-dynamic';
 
-const STORAGE_DIR = process.env.SNAPSHOT_STORAGE_DIR || '/mnt/essam/sites/saqr/storage/snapshots';
+const STORAGE_DIR = process.env.SNAPSHOT_STORAGE_DIR || path.resolve(process.cwd(), '..', '..', 'storage', 'snapshots');
 const HOT_DIR = path.join(STORAGE_DIR, 'hot');
 
 // Ensure hot directory exists

@@ -318,7 +318,7 @@ export default function TrainingStudioPage() {
 
       setActiveJobData({ job: res.job, progress: { percent: 8, currentEpoch: 0, totalEpochs: epochs, tailLines: [] }, proof: null });
       setActiveJobId(res.jobId);
-      showToast('بدأ التدريب الفعلي على كارت الشاشة (Quadro P2000 GPU)...');
+      showToast('بدأ التدريب الفعلي على الخادم...');
     } catch (err: any) {
       showToast(err.message || 'تعذر بدء التدريب', 'err');
     } finally {
@@ -408,15 +408,11 @@ export default function TrainingStudioPage() {
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
                 <Sparkles className="h-5 w-5 text-sky-400" />
-                <span>مختبر التدريب المخصص للنماذج (YOLO26 GPU Studio)</span>
+                <span>مختبر التدريب المخصص للنماذج (YOLO26 Studio)</span>
               </h1>
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] px-2.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
-                <Cpu className="h-3.5 w-3.5" />
-                NVIDIA Quadro P2000 • CUDA
-              </span>
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              ارفع صورك الحقيقية، حدّد العناصر واكتب ملاحظاتك، درّب النموذج فعلياً على GPU، وتأكد من النتيجة بمقارنة قبل وبعد التدريب.
+              ارفع صورك الحقيقية، حدّد العناصر واكتب ملاحظاتك، درّب النموذج فعلياً، وتأكد من النتيجة بمقارنة قبل وبعد التدريب.
             </p>
           </div>
 
@@ -853,10 +849,10 @@ export default function TrainingStudioPage() {
           <div className="space-y-1">
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
               <Cpu className="h-4 w-4 text-emerald-400" />
-              <span>3. تشغيل التدريب الحقيقي على GPU ومتابعة التنفيذ</span>
+              <span>3. تشغيل التدريب ومتابعة التنفيذ</span>
             </h2>
             <p className="text-[11px] text-slate-400">
-              يتم تدريب <span className="font-mono text-sky-300">{selectedModelKey}</span> فعلياً باستخدام PyTorch + CUDA ثم تصدير ملف ONNX جديد وإعادة تحميله تلقائياً في الرصد المباشر.
+              يتم تدريب <span className="font-mono text-sky-300">{selectedModelKey}</span> فعلياً ثم تصدير ملف ONNX جديد وإعادة تحميله تلقائياً في الرصد المباشر.
             </p>
           </div>
 
@@ -963,7 +959,7 @@ export default function TrainingStudioPage() {
               className="rounded-lg border border-slate-800 bg-[#050811] p-3 font-mono text-[11px] text-slate-300 max-h-48 overflow-y-auto space-y-0.5"
             >
               {(activeJobData.progress?.tailLines || []).length === 0 ? (
-                <div className="text-slate-500">Waiting for CUDA training output...</div>
+                <div className="text-slate-500">Waiting for training output...</div>
               ) : (
                 activeJobData.progress.tailLines.map((line: string, i: number) => (
                   <div key={i} className="whitespace-pre-wrap break-all">

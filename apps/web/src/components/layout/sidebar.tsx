@@ -86,7 +86,6 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
           label: 'مختبر التدريب المخصص',
           href: '/training',
           icon: Sparkles,
-          badge: 'GPU',
         },
       ],
     },
