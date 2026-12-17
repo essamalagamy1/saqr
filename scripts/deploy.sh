@@ -38,7 +38,7 @@ fi
 # Collect changed files; if shallow clone cannot diff OLD_REV, rebuild all
 if [ "$FORCE_ALL" = "true" ] || ! CHANGED_FILES="$(git diff --name-only "$OLD_REV" "$NEW_REV" 2>/dev/null)"; then
   echo "⚠️  سيتم تحديث كافة الخدمات (Force أو diff غير متاح)."
-  CHANGED_FILES="apps/api/ apps/api/pkg/database/migrations/ apps/web/ apps/web/package-lock.json services/server-ai/ services/server-ai/package-lock.json"
+  CHANGED_FILES=$'apps/api/\napps/api/pkg/database/migrations/\napps/web/\napps/web/package-lock.json\nservices/server-ai/\nservices/server-ai/package-lock.json'
 else
   echo "📝 الملفات المتغيرة:"
   echo "$CHANGED_FILES" | sed 's/^/   - /'
