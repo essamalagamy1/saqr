@@ -141,4 +141,4 @@ jobs:
           chmod 600 ~/.ssh/id_deploy
           scp -i ~/.ssh/id_deploy -P "$SERVER_PORT" -o StrictHostKeyChecking=no release_out/* "$SERVER_USER@$SERVER_HOST:$SERVER_PATH/apps/web/public/downloads/"
           ssh -i ~/.ssh/id_deploy -p "$SERVER_PORT" -o StrictHostKeyChecking=no "$SERVER_USER@$SERVER_HOST" \
-            "ls -t $SERVER_PATH/apps/web/public/downloads/Saqr-Edge-Agent-Setup-*.exe | tail -n +2 | xargs -r rm -f; ls -lh $SERVER_PATH/apps/web/public/downloads/"
+            "ls -t $SERVER_PATH/apps/web/public/downloads/Saqr-Edge-Agent-Setup-*.exe | tail -n +2 | xargs -r rm -f; pm2 restart saqr-web; ls -lh $SERVER_PATH/apps/web/public/downloads/"
