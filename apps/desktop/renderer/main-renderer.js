@@ -476,13 +476,17 @@ async function fetchServerCameras(silent = false) {
     const result = await rased.cameras.fetchFromServer();
     if (result.success && Array.isArray(result.data)) {
       if (result.data.length === 0) {
-        // Cloud platform has 0 cameras: synchronize local store so deleted cameras do not resurrect
+        // Cloud platform has 0 cameras: preserve local cameras and push them to the platform instead of wiping them
         const existing = await rased.cameras.list();
         if (existing.length > 0) {
-          for (const c of existing) {
-            await rased.cameras.remove(c.id);
-          }
+          const pushRes = await rased.cameras.syncAllToCloud().catch(() => null);
           loadCameras();
+          if (!silent) {
+            alert(pushRes?.success
+              ? `المنصة لم تحتوي على كاميرات؛ تم رفع كاميراتك المحلية (${pushRes.count}) إلى المنصة بنجاح.`
+              : 'المنصة لا تحتوي على كاميرات مسجلة بعد. تم الاحتفاظ بكاميراتك المحلية.');
+          }
+          return;
         }
         if (!silent) alert('تمت المزامنة مع المنصة: لا توجد كاميرات مسجلة.');
         return;

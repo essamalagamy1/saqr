@@ -982,22 +982,22 @@ function DetectionsContent() {
                     {boxes.map((box, bIdx) => (
                       <div
                         key={bIdx}
-                        className="absolute rounded border-2 transition-all pointer-events-none"
+                        className="absolute rounded border-[1.5px] transition-all pointer-events-none"
                         style={{
                           left: `${box.x}%`,
                           top: `${box.y}%`,
                           width: `${box.width}%`,
                           height: `${box.height}%`,
                           borderColor: box.color,
-                          backgroundColor: `${box.color}15`,
+                          backgroundColor: 'transparent',
                         }}
                       >
                         {shouldShowBoxBadge(boxes, bIdx) && (
-                          <div 
-                            className={`absolute ${box.y < 14 ? 'top-1' : '-top-6'} left-0 bg-slate-950/90 text-white text-[10px] font-bold px-2 py-0.5 rounded shadow-md border border-slate-700/80 flex items-center gap-1.5 whitespace-nowrap`}
+                          <div
+                            className={`absolute ${box.y < 12 ? 'top-full mt-0.5' : 'bottom-full mb-0.5'} left-0 bg-slate-950/80 text-white text-[9px] leading-tight font-semibold px-1.5 py-0.5 rounded shadow border border-slate-700/70 flex items-center gap-1 whitespace-nowrap`}
                           >
-                            <span 
-                              className="w-1.5 h-1.5 rounded-full animate-pulse"
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
                               style={{ backgroundColor: box.color }}
                             />
                             <span>{box.label}</span>
@@ -1319,32 +1319,40 @@ function DetectionsContent() {
                 {/* Accurate Bounding Box Overlay */}
                 {showBoundingBoxes && (() => {
                   const boxes = parseBoundingBoxes(inspectItem.bounding_boxes, inspectItem.type, inspectItem.confidence);
-                  return boxes.map((box, idx) => (
-                    <div
-                      key={idx}
-                      className="absolute rounded border-2 transition-all pointer-events-none"
-                      style={{
-                        left: `${box.x}%`,
-                        top: `${box.y}%`,
-                        width: `${box.width}%`,
-                        height: `${box.height}%`,
-                        borderColor: box.color,
-                        backgroundColor: `${box.color}15`,
-                      }}
-                    >
-                      {shouldShowBoxBadge(boxes, idx) && (
-                        <div 
-                          className={`absolute ${box.y < 10 ? 'top-1' : '-top-7'} left-0 bg-slate-950/95 text-white text-[11px] font-bold px-2 py-0.5 rounded shadow-lg border border-slate-700 flex items-center gap-1.5 whitespace-nowrap`}
-                        >
-                          <span 
-                            className="w-2 h-2 rounded-full animate-pulse"
-                            style={{ backgroundColor: box.color }}
-                          />
-                          <span>{box.label}</span>
-                        </div>
-                      )}
-                    </div>
-                  ));
+                  const inverseScale = 1 / Math.max(zoomLevel, 1);
+                  return boxes.map((box, idx) => {
+                    const placeBelow = box.y < 10;
+                    return (
+                      <div
+                        key={idx}
+                        className="absolute rounded transition-all pointer-events-none"
+                        style={{
+                          left: `${box.x}%`,
+                          top: `${box.y}%`,
+                          width: `${box.width}%`,
+                          height: `${box.height}%`,
+                          border: `${(1.5 * inverseScale).toFixed(2)}px solid ${box.color}`,
+                          backgroundColor: 'transparent',
+                        }}
+                      >
+                        {shouldShowBoxBadge(boxes, idx) && (
+                          <div
+                            className={`absolute ${placeBelow ? 'top-full mt-1' : 'bottom-full mb-1'} left-0 bg-slate-950/80 text-white text-[10px] leading-tight font-semibold px-1.5 py-0.5 rounded shadow border border-slate-700/70 flex items-center gap-1 whitespace-nowrap`}
+                            style={{
+                              transform: `scale(${inverseScale})`,
+                              transformOrigin: placeBelow ? 'top left' : 'bottom left',
+                            }}
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{ backgroundColor: box.color }}
+                            />
+                            <span>{box.label}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  });
                 })()}
               </div>
             </div>

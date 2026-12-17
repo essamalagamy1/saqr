@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { getValidToken, api } from '@/lib/api';
+import { getValidToken, api, clearAuthSession } from '@/lib/api';
 
 interface LiveAlert {
   id: string;
@@ -90,12 +90,8 @@ export function Header({ onToggleMobileNav }: HeaderProps) {
   }, []);
 
   const handleLogout = () => {
-    try {
-      localStorage.removeItem('rased_access_token');
-      localStorage.removeItem('rased_refresh_token');
-      localStorage.removeItem('rased_user');
-    } catch {}
-    router.push('/login');
+    clearAuthSession();
+    router.replace('/login');
   };
 
   return (

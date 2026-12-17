@@ -25,7 +25,7 @@ const MODEL_SPECS = {
       without_mask: { status: 'NO_MASK', label: 'بدون كمامة', isViolation: true, color: '#ef4444' },
       mask_weared_incorrect: { status: 'INCORRECT_MASK', label: 'ارتداء غير صحيح', isViolation: true, color: '#f59e0b' }
     },
-    defaultConf: 0.45
+    defaultConf: 0.55
   },
   gloves: {
     filename: 'gloves.onnx',
@@ -282,6 +282,7 @@ class AIEngine {
     const lower_x2 = Math.min(639, Math.round(b640_x2 - bw * 0.10));
 
     let lowerDark = 0;
+    let lowerVeryDark = 0;
     let lowerTotal = 0;
     let lowerLumSum = 0;
 
@@ -294,13 +295,17 @@ class AIEngine {
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
         lowerLumSum += lum;
         lowerTotal++;
-        if (lum < 75) {
+        if (lum < 80) {
           lowerDark++;
+        }
+        if (lum < 65) {
+          lowerVeryDark++;
         }
       }
     }
 
     const lowerDarkRatio = lowerTotal > 0 ? (lowerDark / lowerTotal) : 0;
+    const lowerVeryDarkRatio = lowerTotal > 0 ? (lowerVeryDark / lowerTotal) : 0;
     const lowerAvgLum = lowerTotal > 0 ? (lowerLumSum / lowerTotal) : 128;
 
     // 2. Head Top Region (Black Hairnet / Cap check)
@@ -356,12 +361,16 @@ class AIEngine {
     const torsoDarkRatio = torsoTotal > 0 ? (torsoDark / torsoTotal) : 0;
     const torsoAvgLum = torsoTotal > 0 ? (torsoLumSum / torsoTotal) : 128;
 
-    const hasBlackMask = lowerAvgLum < 70 || (lowerDarkRatio >= 0.35 && lowerAvgLum < 74);
     const hasBlackHeadCover = headDarkRatio >= 0.30;
     const hasBlackTshirt = torsoDarkRatio >= 0.38 || torsoAvgLum < 68;
+    const hasBlackMask =
+      lowerAvgLum < 74 ||
+      (lowerDarkRatio >= 0.35 && lowerAvgLum < 88) ||
+      (hasBlackTshirt && lowerDarkRatio >= 0.28 && lowerVeryDarkRatio >= 0.18);
 
     return {
       lowerDarkRatio,
+      lowerVeryDarkRatio,
       lowerAvgLum,
       headDarkRatio,
       torsoDarkRatio,
@@ -551,13 +560,15 @@ class AIEngine {
       if (pw <= 0 || ph <= 0) return false;
 
       if (mode === 'face') {
-        const horizMargin = pw * 0.02;
-        const topMargin = ph * 0.12;
+        // Head/face sits in the central horizontal band (excludes outstretched arms/hands at box edges)
+        // and in the top 36% of the person bounding box.
+        const horizMargin = pw * 0.15;
+        const topMargin = ph * 0.08;
         return (
           cx >= (px1 + horizMargin) &&
           cx <= (px2 - horizMargin) &&
           cy >= (py1 - topMargin) &&
-          cy <= (py1 + ph * 0.45)
+          cy <= (py1 + ph * 0.36)
         );
       }
 
@@ -715,14 +726,21 @@ class AIEngine {
 
       if (!rawMode) {
         if (modelKey === 'face_mask') {
+          if (rawClass === 'without_mask' || rawClass === 'mask_weared_incorrect') {
+            // Reject low-confidence detections (e.g., back-of-head / neck skin) and overly wide flat neck shapes
+            if (score < 0.60) continue;
+            if ((bw / bh) > 1.22 && score < 0.75) continue;
+          }
+
           const skinCheck = this._checkSkinPresence(rawRgb, scale, padX, padY, [lx1, ly1, lx2, ly2]);
           if ((rawClass === 'without_mask' || rawClass === 'mask_weared_incorrect') && !skinCheck.hasSkin) {
             continue;
           }
 
           const uniform = this._analyzeBlackMaskAndHeadwear(rawRgb, scale, padX, padY, [lx1, ly1, lx2, ly2]);
-          const strongWithoutMask = rawClass === 'without_mask' && (score >= 0.72 || skinCheck.skinRatio >= 0.58);
-          if (uniform && !strongWithoutMask) {
+          // Only bypass black-mask verification when the face box is overwhelmingly exposed skin
+          const overwhelminglyExposedSkin = rawClass === 'without_mask' && skinCheck.skinRatio >= 0.62 && (!uniform || uniform.lowerDarkRatio < 0.25);
+          if (uniform && !overwhelminglyExposedSkin) {
             if (uniform.hasBlackMask) {
               rawClass = 'with_mask';
               classId = 0;

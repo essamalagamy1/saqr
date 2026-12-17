@@ -1,11 +1,13 @@
 {
-  "version": "1.5.2",
+  "version": "1.5.4",
   "name": "Saqr Edge Agent",
-  "releaseDate": "2026-11-30",
+  "releaseDate": "2026-12-15",
   "asarUrl": "/downloads/app.asar",
   "zipUrl": "/downloads/Saqr-Edge-Agent-Win64.zip",
-  "exeUrl": "/downloads/Saqr-Edge-Agent-Setup-1.5.2.exe",
+  "exeUrl": "/downloads/Saqr-Edge-Agent-Setup-1.5.4.exe",
   "changelog": [
+    "إصلاح توافق خيارات FFmpeg (-timeout و -fps_mode) لبدء البث المباشر RTSP فوراً",
+    "إصلاح اختفاء الكاميرات المحلية عند المزامنة مع منصة جديدة فارغة (رفع الكاميرات المحلية تلقائياً بدل حذفها)",
     "نقل كافة معالجة الذكاء الاصطناعي والـ ByteTrack إلى السيرفر (Server AI) لتخفيف استهلاك جهاز العميل لأقل من 5%",
     "تقليص حجم التطبيق للويندوز بأكثر من 50% (إزالة ONNX Runtime و sharp والنماذج المحلية، وتقليص app.asar من 44MB إلى 3.3MB)",
     "توفير مثبت ويندوز مباشر (.exe) بالإضافة لنسخة الـ ZIP المحمولة",

@@ -1,7 +1,7 @@
-import { getValidToken, loginDefaultUser } from '@/lib/api';
+import { getValidToken, redirectToLogin } from '@/lib/api';
 
 export async function trainingFetch<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  let token = await getValidToken();
+  const token = await getValidToken();
   const headers: Record<string, string> = {
     ...(options.headers as Record<string, string>),
   };
@@ -13,20 +13,14 @@ export async function trainingFetch<T = any>(endpoint: string, options: RequestI
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  let res = await fetch(endpoint, {
+  const res = await fetch(endpoint, {
     ...options,
     headers,
   });
 
   if (res.status === 401 && typeof window !== 'undefined') {
-    token = await loginDefaultUser();
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-      res = await fetch(endpoint, {
-        ...options,
-        headers,
-      });
-    }
+    redirectToLogin();
+    throw new Error('انتهت صلاحية الجلسة. يرجى تسجيل الدخول.');
   }
 
   const data = await res.json();

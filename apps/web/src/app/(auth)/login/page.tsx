@@ -7,8 +7,8 @@ import { ShieldCheck, Lock, Mail, AlertCircle, Loader2 } from 'lucide-react';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState('fitforless@rased.com');
-  const [password, setPassword] = useState('password123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -102,7 +102,6 @@ export default function LoginPage() {
               <input type="checkbox" defaultChecked className="rounded border-slate-700 bg-slate-800 text-amber-500" />
               <span>تذكرني على هذا الجهاز</span>
             </label>
-            <span className="text-amber-400 hover:underline cursor-pointer">بيانات تجريبية مسجلة مسبقاً</span>
           </div>
 
           <button
@@ -113,10 +112,6 @@ export default function LoginPage() {
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'تسجيل الدخول'}
           </button>
         </form>
-
-        <div className="mt-8 text-center text-[11px] text-slate-500 border-t border-slate-800 pt-4">
-          الحساب الافتراضي: <span className="text-amber-400 font-mono">fitforless@rased.com</span> | كلمة المرور: <span className="text-amber-400 font-mono">password123</span>
-        </div>
       </div>
     </div>
   );

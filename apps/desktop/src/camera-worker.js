@@ -118,7 +118,7 @@ class CameraWorker {
         '-hide_banner',
         // 1. Force reliable TCP transport with 8-second socket timeout
         '-rtsp_transport', 'tcp',
-        '-stimeout', '8000000',
+        '-timeout', '8000000',
         // 2. Discard corrupted network packets
         '-fflags', '+discardcorrupt',
         // 3. Buffer analysis allowing reliable keyframe and SPS/PPS detection (4s / 8MB)
@@ -136,7 +136,7 @@ class CameraWorker {
       args.push(
         '-vf', "scale='min(1920,iw)':-2",
         '-frames:v', '1',
-        '-vsync', 'vfr',
+        '-fps_mode', 'vfr',
         '-q:v', '3',
         '-f', 'image2pipe',
         '-vcodec', 'mjpeg',
@@ -369,7 +369,7 @@ class CameraWorker {
       const args = [
         '-hide_banner',
         '-rtsp_transport', 'tcp',
-        '-stimeout', '8000000', // 8s socket timeout
+        '-timeout', '8000000', // 8s socket timeout
         '-threads', '1',
         '-skip_frame', 'nokey', // Decode keyframes only (~90% less CPU on Windows)
         '-fflags', '+discardcorrupt+nobuffer',

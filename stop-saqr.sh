@@ -2,7 +2,7 @@
 # ==============================================================================
 # سكريبت إيقاف منظومة صَقْر بالكامل (Saqr Complete Shutdown)
 # يقوم بإغلاق جميع العمليات والحاويات المرتبطة بالمشروع لتحرير كامل موارد الجهاز
-# مع الحفاظ على بيانات قاعدة البيانات (Docker Volumes) بدون حذف.
+# مع الحفاظ على بيانات قاعدة البيانات بدون حذف.
 # ==============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -50,16 +50,9 @@ if command -v fuser >/dev/null 2>&1; then
     fuser -k 3000/tcp >/dev/null 2>&1 || true
 fi
 
-# 5. إيقاف حاويات Docker الخاصة بالمشروع (مع حفظ البيانات)
-if command -v docker >/dev/null 2>&1; then
-    if docker ps --format '{{.Names}}' 2>/dev/null | grep -qE '^rased-'; then
-        echo "⏳ إيقاف حاويات Docker (rased)..."
-        cd "$SCRIPT_DIR" && docker compose -p rased stop
-        echo "✅ تم إيقاف جميع حاويات Docker."
-    else
-        echo "ℹ️  حاويات Docker (rased) متوقفة بالفعل."
-    fi
-fi
+# 5. إيقاف واجهة البرمجة (Go API)
+# Postgres و Redis المحليين لا يتم إيقافهما لأنهما مشتركان مع مشاريع أخرى.
+stop_pattern "واجهة البرمجة (Go API)" "$SCRIPT_DIR/apps/api/bin/server"
 
 echo ""
 echo "========================================================================"

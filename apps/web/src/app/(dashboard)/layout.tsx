@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Sidebar } from '@/components/layout/sidebar';
 import { Header } from '@/components/layout/header';
 
@@ -9,7 +10,26 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const router = useRouter();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  useEffect(() => {
+    const token = localStorage.getItem('rased_token');
+    if (!token || token.length < 20 || token === 'mock_jwt_token_for_demo') {
+      router.replace('/login');
+      return;
+    }
+    setAuthChecked(true);
+  }, [router]);
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-[#080c14] flex items-center justify-center text-slate-400 text-sm">
+        جاري التحقق من الجلسة...
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#080c14] text-slate-100 flex flex-col antialiased selection:bg-sky-500/20 selection:text-sky-200">
