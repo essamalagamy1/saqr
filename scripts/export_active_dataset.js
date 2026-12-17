@@ -1,55 +1,99 @@
 /**
- * Active Learning Dataset Exporter for Saqr YOLO Models
+ * Active Learning Dataset Exporter for Smart Operation YOLO Models (Native / No Docker)
  * Extracts verified positives and false alarms (hard negatives) directly from PostgreSQL,
- * writes standardized YOLO images and label txt files into data/dataset/
+ * and writes per-model YOLO datasets with exact class IDs matching MODEL_REGISTRY:
+ *   - face_mask: 0=with_mask, 1=without_mask, 2=mask_weared_incorrect
+ *   - gloves:    0=gloves, 1=bare_hand
+ *   - phone:     0=cell_phone
  */
 
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 const BASE_DIR = path.resolve(__dirname, '..');
-const DATASET_DIR = path.join(BASE_DIR, 'data', 'dataset');
-const IMAGES_DIR = path.join(DATASET_DIR, 'images', 'train');
-const LABELS_DIR = path.join(DATASET_DIR, 'labels', 'train');
-const SNAPSHOTS_DIR = path.join(BASE_DIR, 'storage', 'snapshots', 'hot');
+const OUT_ROOT = path.join(BASE_DIR, 'data', 'active_learning');
+const SNAPSHOT_ROOT = process.env.SNAPSHOT_STORAGE_DIR || path.join(BASE_DIR, 'storage', 'snapshots');
+const SNAPSHOT_SUBDIRS = ['pinned', 'hot', 'warm'];
 
-// Model class index mapping
-const CLASS_MAP = {
-  face_mask: 0,
-  mask: 0,
-  gloves: 1,
-  hand_gloves: 1,
-  phone: 2,
-  cell_phone: 2
+const MODELS = {
+  face_mask: { 0: 'with_mask', 1: 'without_mask', 2: 'mask_weared_incorrect' },
+  gloves: { 0: 'gloves', 1: 'bare_hand' },
+  phone: { 0: 'cell_phone' },
 };
 
-function ensureDirs() {
-  fs.mkdirSync(IMAGES_DIR, { recursive: true });
-  fs.mkdirSync(LABELS_DIR, { recursive: true });
+function findSnapshot(snapshotUrl) {
+  if (!snapshotUrl) return null;
+  const snapId = path.basename(snapshotUrl.replace('/api/cameras/snapshot/', '').trim()).replace(/\.jpg$/i, '');
+  if (!snapId) return null;
+  for (const sub of SNAPSHOT_SUBDIRS) {
+    for (const ext of ['.jpg', '.webp', '.png']) {
+      const candidate = path.join(SNAPSHOT_ROOT, sub, `${snapId}${ext}`);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+function resolveModelAndClass(type, metadata) {
+  let metaObj = {};
+  try {
+    metaObj = typeof metadata === 'string' ? JSON.parse(metadata) : (metadata || {});
+  } catch {}
+  const modelHint = (metaObj.model || '').toLowerCase();
+  const statusHint = (metaObj.status || '').toUpperCase();
+  const lowerType = (type || '').toLowerCase();
+
+  if (modelHint === 'face_mask' || lowerType.includes('كمام') || lowerType.includes('mask')) {
+    const cls = (statusHint === 'INCORRECT_MASK' || lowerType.includes('غير صحيح') || lowerType.includes('incorrect')) ? 2 : 1;
+    return { model: 'face_mask', classIdx: cls };
+  }
+  if (modelHint === 'gloves' || lowerType.includes('قفاز') || lowerType.includes('يد مكشوفة') || lowerType.includes('glove')) {
+    return { model: 'gloves', classIdx: 1 };
+  }
+  if (modelHint === 'phone' || lowerType.includes('هاتف') || lowerType.includes('phone')) {
+    return { model: 'phone', classIdx: 0 };
+  }
+  return null;
+}
+
+function queryReviewedDetections() {
+  const sql = `
+    SELECT COALESCE(json_agg(t), '[]'::json) FROM (
+      SELECT id, snapshot_url, bounding_boxes, type, metadata, feedback_type
+      FROM detections
+      WHERE feedback_type IN ('verified_positive', 'false_positive')
+      ORDER BY detected_at DESC
+    ) t;
+  `;
+
+  const env = { ...process.env };
+  const args = ['-t', '-A', '-c', sql];
+
+  if (process.env.DATABASE_URL) {
+    args.unshift(process.env.DATABASE_URL);
+  } else {
+    env.PGPASSWORD = process.env.PGPASSWORD || process.env.DB_PASSWORD || '';
+    args.unshift(
+      '-h', process.env.PGHOST || '127.0.0.1',
+      '-p', process.env.PGPORT || '5432',
+      '-U', process.env.PGUSER || process.env.POSTGRES_USER || 'rased',
+      '-d', process.env.PGDATABASE || process.env.POSTGRES_DB || 'rased'
+    );
+  }
+
+  const rawJson = execFileSync('psql', args, { encoding: 'utf-8', env }).trim();
+  return rawJson ? JSON.parse(rawJson) : [];
 }
 
 function exportFromDb() {
-  ensureDirs();
   console.log('[ACTIVE-LEARNING] Querying PostgreSQL for reviewed detections...');
-
-  const query = `
-    SELECT id, snapshot_url, bounding_boxes, type, feedback_type
-    FROM detections
-    WHERE feedback_type IN ('verified_positive', 'false_positive')
-  `;
-
   let rows = [];
   try {
-    const rawJson = execSync(
-      `docker exec rased-postgres psql -U rased -d rased -t -A -c "SELECT json_agg(t) FROM (${query}) t;"`,
-      { encoding: 'utf-8' }
-    ).trim();
-    if (rawJson && rawJson !== '') {
-      rows = JSON.parse(rawJson);
-    }
+    rows = queryReviewedDetections();
   } catch (err) {
-    console.error('[ACTIVE-LEARNING] Failed to query database:', err.message);
+    console.error('[ACTIVE-LEARNING] Failed to query PostgreSQL:', err.message);
+    process.exitCode = 1;
     return;
   }
 
@@ -58,85 +102,72 @@ function exportFromDb() {
     return;
   }
 
-  console.log(`[ACTIVE-LEARNING] Processing ${rows.length} reviewed detection(s)...`);
-
-  let positiveCount = 0;
-  let negativeCount = 0;
+  const stats = {};
+  for (const modelName of Object.keys(MODELS)) {
+    fs.mkdirSync(path.join(OUT_ROOT, modelName, 'images', 'train'), { recursive: true });
+    fs.mkdirSync(path.join(OUT_ROOT, modelName, 'labels', 'train'), { recursive: true });
+    stats[modelName] = { positives: 0, negatives: 0, missing: 0 };
+  }
 
   for (const row of rows) {
-    const { id, snapshot_url, bounding_boxes, type, feedback_type } = row;
-    
-    // Determine snapshot filename
-    let snapId = '';
-    if (snapshot_url) {
-      snapId = snapshot_url.replace('/api/cameras/snapshot/', '').trim();
-    }
-    const sourceJpg = path.join(SNAPSHOTS_DIR, `${snapId}.jpg`);
-    const targetJpg = path.join(IMAGES_DIR, `${id}.jpg`);
-    const targetTxt = path.join(LABELS_DIR, `${id}.txt`);
+    const resolved = resolveModelAndClass(row.type, row.metadata);
+    if (!resolved) continue;
 
-    if (fs.existsSync(sourceJpg)) {
-      try {
-        fs.copyFileSync(sourceJpg, targetJpg);
-      } catch {}
+    const { model, classIdx } = resolved;
+    const srcImg = findSnapshot(row.snapshot_url);
+    if (!srcImg) {
+      stats[model].missing++;
+      continue;
     }
 
-    if (feedback_type === 'false_positive') {
-      // Hard negative: empty label file signals pure background to YOLO
+    const ext = path.extname(srcImg) || '.jpg';
+    const targetImg = path.join(OUT_ROOT, model, 'images', 'train', `${row.id}${ext}`);
+    const targetTxt = path.join(OUT_ROOT, model, 'labels', 'train', `${row.id}.txt`);
+    fs.copyFileSync(srcImg, targetImg);
+
+    if (row.feedback_type === 'false_positive') {
+      // Hard negative: empty label file teaches YOLO to ignore this false alarm
       fs.writeFileSync(targetTxt, '', 'utf-8');
-      negativeCount++;
-    } else if (feedback_type === 'verified_positive') {
-      // True positive: parse bounding boxes into YOLO format: <class> <x_center> <y_center> <w> <h>
-      let labelLines = [];
+      stats[model].negatives++;
+    } else if (row.feedback_type === 'verified_positive') {
       let boxes = [];
       try {
-        boxes = typeof bounding_boxes === 'string' ? JSON.parse(bounding_boxes) : (bounding_boxes || []);
+        boxes = typeof row.bounding_boxes === 'string' ? JSON.parse(row.bounding_boxes) : (row.bounding_boxes || []);
       } catch {}
 
-      let classIdx = 0;
-      const lowerType = (type || '').toLowerCase();
-      if (lowerType.includes('كمام') || lowerType.includes('mask')) classIdx = CLASS_MAP.face_mask;
-      else if (lowerType.includes('قفاز') || lowerType.includes('glove')) classIdx = CLASS_MAP.gloves;
-      else if (lowerType.includes('هاتف') || lowerType.includes('phone')) classIdx = CLASS_MAP.phone;
-
+      const lines = [];
       for (const b of boxes) {
-        // b.x and b.y are top-left percentages (0-100)
-        // b.width and b.height are width and height percentages (0-100)
         const left = (b.x || 0) / 100.0;
         const top = (b.y || 0) / 100.0;
         const width = (b.width || 0) / 100.0;
         const height = (b.height || 0) / 100.0;
-
-        const xCenter = Math.min(1.0, Math.max(0.0, left + width / 2.0));
-        const yCenter = Math.min(1.0, Math.max(0.0, top + height / 2.0));
-        const wNorm = Math.min(1.0, Math.max(0.0, width));
-        const hNorm = Math.min(1.0, Math.max(0.0, height));
-
-        labelLines.push(`${classIdx} ${xCenter.toFixed(6)} ${yCenter.toFixed(6)} ${wNorm.toFixed(6)} ${hNorm.toFixed(6)}`);
+        if (width <= 0 || height <= 0) continue;
+        const xc = Math.min(1.0, Math.max(0.0, left + width / 2.0));
+        const yc = Math.min(1.0, Math.max(0.0, top + height / 2.0));
+        lines.push(`${classIdx} ${xc.toFixed(6)} ${yc.toFixed(6)} ${Math.min(1, width).toFixed(6)} ${Math.min(1, height).toFixed(6)}`);
       }
-
-      fs.writeFileSync(targetTxt, labelLines.join('\n'), 'utf-8');
-      positiveCount++;
+      fs.writeFileSync(targetTxt, lines.join('\n'), 'utf-8');
+      stats[model].positives++;
     }
   }
 
-  // Generate / update saqr_custom.yaml
-  const yamlContent = `# Saqr YOLO26 Custom Retraining Dataset (Auto-generated from Field Detections)
-path: ${DATASET_DIR}
+  for (const [modelName, names] of Object.entries(MODELS)) {
+    const namesYaml = Object.entries(names).map(([k, v]) => `  ${k}: ${v}`).join('\n');
+    const yaml = `# Smart Operation Active Learning Dataset (${modelName})
+path: ${path.join(OUT_ROOT, modelName)}
 train: images/train
 val: images/train
 
 names:
-  0: face_mask
-  1: gloves
-  2: phone
+${namesYaml}
 `;
-  fs.writeFileSync(path.join(DATASET_DIR, 'saqr_custom.yaml'), yamlContent, 'utf-8');
+    fs.writeFileSync(path.join(OUT_ROOT, modelName, 'dataset.yaml'), yaml, 'utf-8');
+  }
 
-  console.log(`[ACTIVE-LEARNING] ✅ Export complete!`);
-  console.log(`[ACTIVE-LEARNING] - Verified Positives (True Violations): ${positiveCount}`);
-  console.log(`[ACTIVE-LEARNING] - Hard Negatives (False Alarms Suppressed): ${negativeCount}`);
-  console.log(`[ACTIVE-LEARNING] - YAML Config: ${path.join(DATASET_DIR, 'saqr_custom.yaml')}`);
+  console.log('[ACTIVE-LEARNING] Export complete:');
+  for (const [m, s] of Object.entries(stats)) {
+    console.log(`  - ${m}: ${s.positives} verified positives, ${s.negatives} hard negatives, ${s.missing} missing images`);
+  }
 }
 
 if (require.main === module) {
