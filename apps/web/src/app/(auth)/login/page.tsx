@@ -54,7 +54,7 @@ export default function LoginPage() {
           <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-500 to-amber-600 shadow-xl shadow-amber-500/20 mb-3">
             <ShieldCheck className="h-7 w-7 text-black stroke-[2.5]" />
           </div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">صَـــــقْر</h1>
+          <h1 className="text-2xl font-bold text-white tracking-tight">Smart Operation</h1>
           <p className="text-xs text-slate-400 mt-1">منصة المراقبة والتحليل الذكي لكاميرات المنشآت</p>
         </div>
 

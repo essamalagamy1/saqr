@@ -1316,7 +1316,7 @@ async function importSelectedDvrChannels() {
   await rased.agent.start().catch(() => {});
   setAgentUI(true);
 
-  alert(`✅ تم استيراد وتفعيل ${added} كاميرا من جهاز الـ DVR بنجاح ومزامنتها مع منصة صقر! الكاميرات الآن تعمل وتستقبل التحليل الذكي.`);
+  alert(`✅ تم استيراد وتفعيل ${added} كاميرا من جهاز الـ DVR بنجاح ومزامنتها مع منصة Smart Operation! الكاميرات الآن تعمل وتستقبل التحليل الذكي.`);
 }
 
 // ===== Auto-Updater =====

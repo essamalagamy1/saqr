@@ -84,7 +84,7 @@ export async function GET(
     <text x="562" y="50" font-family="monospace" font-size="11" font-weight="bold" fill="#10b981" text-anchor="middle">${channelDisplay}</text>
 
     <!-- Center Info -->
-    <text x="320" y="150" font-family="sans-serif" font-size="14" font-weight="bold" fill="#f8fafc" text-anchor="middle">منظومة صَـــقْر للرصد والتحليل الذكي</text>
+    <text x="320" y="150" font-family="sans-serif" font-size="14" font-weight="bold" fill="#f8fafc" text-anchor="middle">منظومة Smart Operation للرصد والتحليل الذكي</text>
     <text x="320" y="215" font-family="monospace" font-size="12" fill="#38bdf8" text-anchor="middle">EDGE AGENT CONNECTED (RTSP)</text>
     <text x="320" y="235" font-family="monospace" font-size="10" fill="#64748b" text-anchor="middle">${ip ? ip + ':554' : 'LOCAL NETWORK'}</text>
 

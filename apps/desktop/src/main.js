@@ -105,8 +105,8 @@ function createMainWindow() {
         hasShownTrayBalloon = true;
         try {
           tray.displayBalloon({
-            title: 'صَقْر — المراقبة مستمرة في الخلفية',
-            content: 'تم تصغير صقر إلى شريط المهام بجوار الساعة، ومراقبة الكاميرات والذكاء الاصطناعي مستمرة في العمل.',
+            title: 'Smart Operation — المراقبة مستمرة في الخلفية',
+            content: 'تم تصغير Smart Operation إلى شريط المهام بجوار الساعة، ومراقبة الكاميرات والذكاء الاصطناعي مستمرة في العمل.',
           });
         } catch {}
       }
@@ -135,7 +135,7 @@ function createTray() {
 
   const contextMenu = Menu.buildFromTemplate([
     {
-      label: 'فتح صَقْر Edge Agent',
+      label: 'فتح Smart Operation Edge Agent',
       click: () => {
         if (mainWindow) {
           mainWindow.show();
@@ -162,7 +162,7 @@ function createTray() {
     }
   ]);
 
-  tray.setToolTip('Saqr Edge Agent — المراقبة في الخلفية نشطة');
+  tray.setToolTip('Smart Operation Edge Agent — المراقبة في الخلفية نشطة');
   tray.setContextMenu(contextMenu);
 
   // Single-click restores window on Windows

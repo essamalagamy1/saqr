@@ -283,7 +283,7 @@ export default function AIServicesPage() {
       <div className="rounded-lg border border-slate-800/80 bg-[#0d131f] p-4 text-xs text-slate-400 space-y-1.5">
         <div className="font-semibold text-slate-200 flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 text-sky-400" />
-          <span>مبدأ المعمارية المستقلة لنماذج YOLO26 في صقر</span>
+          <span>مبدأ المعمارية المستقلة لنماذج YOLO26 في Smart Operation</span>
         </div>
         <p className="leading-relaxed">
           كل نموذج يمتلك مجموعة بيانات تدريبية مستقلة (Dataset)، وأوزان منفصلة (ONNX)، ولا يتم دمج التصنيفات في نموذج واحد لمنع تداخل أوزان كشف الوجوه مع الأيدي أو الهواتف. يتم استدعاء النماذج بشكل متزامن وبسرعة معالجة لا تتعدى 15ms للإطار الواحد عبر تقنية DirectML و ONNX Runtime.

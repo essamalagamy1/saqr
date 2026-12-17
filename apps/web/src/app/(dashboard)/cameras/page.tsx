@@ -293,7 +293,7 @@ export default function CamerasPage() {
         } else {
           setSyncBanner({
             type: 'info',
-            message: 'لم يتم العثور على كاميرات مسجلة من التطبيق حتى الآن. تأكد من فتح تطبيق Saqr Edge Agent على جهاز الويندوز وإضافة الكاميرات أو فحصها، ثم الضغط على "مزامنة مع المنصة".',
+            message: 'لم يتم العثور على كاميرات مسجلة من التطبيق حتى الآن. تأكد من فتح تطبيق Smart Operation Edge Agent على جهاز الويندوز وإضافة الكاميرات أو فحصها، ثم الضغط على "مزامنة مع المنصة".',
           });
         }
       }
@@ -603,7 +603,7 @@ export default function CamerasPage() {
           <button
             onClick={handleSyncFromAgent}
             disabled={syncingAgent}
-            title="جلب ومزامنة الكاميرات المسجلة في تطبيق صقر الميداني (Edge Agent)"
+            title="جلب ومزامنة الكاميرات المسجلة في تطبيق Smart Operation الميداني (Edge Agent)"
             className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/60 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition disabled:opacity-50"
           >
             {syncingAgent ? (

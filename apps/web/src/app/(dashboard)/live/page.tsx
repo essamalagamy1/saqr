@@ -340,7 +340,7 @@ export default function LiveFeedsPage() {
                 </div>
                 <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-2.5">
                   <div className="text-slate-500 text-[10px]">الوكيل الميداني</div>
-                  <div className="text-amber-400 font-bold mt-0.5">Saqr Edge Agent</div>
+                  <div className="text-amber-400 font-bold mt-0.5">Smart Operation Edge Agent</div>
                 </div>
               </div>
             </div>

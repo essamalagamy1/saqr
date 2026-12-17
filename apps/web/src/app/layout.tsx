@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'صقر | منصة المراقبة والتحليل البصري الميداني',
+  title: 'Smart Operation | منصة المراقبة والتحليل البصري الميداني',
   description: 'منظومة الذكاء الاصطناعي لرصد السلامة ومعدات الوقاية الشخصية عبر كاميرات المراقبة الميدانية',
 };
 
