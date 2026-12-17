@@ -1,61 +1,144 @@
-name: Deploy Saqr Multi-Tenant Servers
+name: Smart Operation — Smart CI/CD Deploy
 
 on:
   push:
     branches:
       - main
-  workflow_dispatch: # تفعيل إمكانية الضغط على زر Run workflow يدوياً من GitHub
+  workflow_dispatch:
+    inputs:
+      force_deploy_all:
+        description: 'إجبار إعادة بناء وتحديث كافة خدمات السيرفر'
+        required: false
+        default: false
+        type: boolean
+      force_build_desktop:
+        description: 'إجبار إعادة بناء تطبيق الويندوز (Edge Agent) ورفعه للسيرفر'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  load-servers:
-    name: 🔍 فحص قائمة سيرفرات المطاعم المستهدفة
+  detect-changes:
+    name: 🔍 فحص الملفات المتغيرة
     runs-on: ubuntu-latest
     outputs:
-      servers: ${{ steps.set-servers.outputs.servers }}
+      server: ${{ steps.filter.outputs.server }}
+      desktop: ${{ steps.filter.outputs.desktop }}
     steps:
-      - name: Parse Servers Configuration
-        id: set-servers
-        run: |
-          # 1. إذا كان متغير SERVERS_JSON معرّفاً في GitHub Variables
-          if [ -n '${{ vars.SERVERS_JSON }}' ]; then
-            echo 'servers=${{ vars.SERVERS_JSON }}' >> $GITHUB_OUTPUT
-          # 2. بديل: إذا كان معرفاً كسيرفر فردي في Secrets
-          elif [ -n '${{ secrets.SERVER_HOST }}' ]; then
-            USER_NAME="${{ secrets.SERVER_USER }}"
-            USER_NAME="${USER_NAME:-root}"
-            PORT_NUM="${{ secrets.SERVER_PORT }}"
-            PORT_NUM="${PORT_NUM:-22}"
-            echo "servers=[{\"name\": \"الخادم الرئيسي\", \"host\": \"${{ secrets.SERVER_HOST }}\", \"user\": \"$USER_NAME\", \"port\": $PORT_NUM}]" >> $GITHUB_OUTPUT
-          else
-            echo "❌ خطأ: يرجى إضافة متغير SERVERS_JSON أو SERVER_HOST في إعدادات مستودع GitHub!"
-            exit 1
-          fi
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
-  deploy:
-    name: 🚀 تحديث ${{ matrix.server.name }} (${{ matrix.server.host }})
-    needs: load-servers
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            server:
+              - 'apps/api/**'
+              - 'apps/web/**'
+              - 'services/server-ai/**'
+              - 'scripts/deploy.sh'
+              - '!apps/web/public/downloads/**'
+            desktop:
+              - 'apps/desktop/**'
+              - 'apps/web/public/downloads/version.json'
+
+  deploy-server:
+    name: 🚀 تحديث السيرفر (smartoperation.tech)
+    needs: detect-changes
+    if: ${{ needs.detect-changes.outputs.server == 'true' || github.event.inputs.force_deploy_all == 'true' }}
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false # لضمان عدم توقف تحديث بقية المطاعم إذا كان سيرفر أحدها مغلقاً للصيانة
-      matrix:
-        server: ${{ fromJson(needs.load-servers.outputs.servers) }}
     steps:
-      - name: تنفيذ سكريبت التحديث عبر SSH
+      - name: تنفيذ سكريبت التحديث الذكي عبر SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
-          host: ${{ matrix.server.host }}
-          username: ${{ matrix.server.user || 'root' }}
-          port: ${{ matrix.server.port || 22 }}
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER || 'smartoperation' }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script_stop: true
           command_timeout: 15m
+          envs: FORCE_ALL,DB_PASSWORD
           script: |
-            TARGET_PATH="${{ matrix.server.path || '/opt/saqr' }}"
-            echo "🚀 بدء التحديث في المسار: $TARGET_PATH على سيرفر: ${{ matrix.server.name }}"
-            if [ ! -d "$TARGET_PATH" ]; then
-              echo "❌ خطأ: مسار المشروع $TARGET_PATH غير موجود على هذا السيرفر!"
-              exit 1
-            fi
-            export SAQR_DIR="$TARGET_PATH"
-            cd "$TARGET_PATH"
+            export SAQR_DIR="${{ vars.SERVER_PATH || '/home/smartoperation/htdocs/smartoperation.tech' }}"
+            cd "$SAQR_DIR"
+            git fetch origin main --depth 20 || git fetch origin main
+            git checkout origin/main -- scripts/deploy.sh
             bash scripts/deploy.sh
+        env:
+          FORCE_ALL: ${{ github.event.inputs.force_deploy_all || 'false' }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+
+  build-desktop-win:
+    name: 💻 بناء ورفع تطبيق الويندوز (Edge Agent)
+    needs: detect-changes
+    if: ${{ needs.detect-changes.outputs.desktop == 'true' || github.event.inputs.force_build_desktop == 'true' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: إعداد Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: تثبيت حزم تطبيق الديسكتوب
+        working-directory: apps/desktop
+        run: npm install --no-audit --no-fund
+
+      - name: استرجاع أو تحميل FFmpeg للويندوز (Cache)
+        id: cache-ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: apps/desktop/assets/bin/ffmpeg.exe
+          key: ffmpeg-win64-btbn-v1
+
+      - name: تحميل ffmpeg.exe إذا لم يكن في الكاش
+        if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path apps/desktop/assets/bin | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile "$env:TEMP\ffmpeg.zip"
+          Expand-Archive -Path "$env:TEMP\ffmpeg.zip" -DestinationPath "$env:TEMP\ffmpeg" -Force
+          $exe = Get-ChildItem -Path "$env:TEMP\ffmpeg" -Filter "ffmpeg.exe" -Recurse | Select-Object -First 1
+          Copy-Item $exe.FullName -Destination "apps/desktop/assets/bin/ffmpeg.exe" -Force
+
+      - name: بناء حزمة الويندوز (ZIP + Setup EXE + app.asar)
+        working-directory: apps/desktop
+        run: npm run build:win
+
+      - name: تجهيز ملفات التحميل للنشر
+        shell: pwsh
+        run: |
+          $pkg = Get-Content apps/desktop/package.json | ConvertFrom-Json
+          $ver = $pkg.version
+          New-Item -ItemType Directory -Force -Path release_out | Out-Null
+          Copy-Item "apps/desktop/dist/Saqr Edge Agent-$ver-win.zip" "release_out/Saqr-Edge-Agent-Win64.zip" -Force
+          Copy-Item "apps/desktop/dist/Saqr-Edge-Agent-Setup-$ver.exe" "release_out/Saqr-Edge-Agent-Setup-$ver.exe" -Force
+          Copy-Item "apps/desktop/dist/win-unpacked/resources/app.asar" "release_out/app.asar" -Force
+          if (Test-Path "apps/web/public/downloads/version.json") {
+            Copy-Item "apps/web/public/downloads/version.json" "release_out/version.json" -Force
+          }
+          Get-ChildItem release_out
+
+      - name: رفع ملفات تطبيق الويندوز إلى السيرفر عبر SCP
+        shell: bash
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER || 'smartoperation' }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT || 22 }}
+          SERVER_PATH: ${{ vars.SERVER_PATH || '/home/smartoperation/htdocs/smartoperation.tech' }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          scp -i ~/.ssh/id_deploy -P "$SERVER_PORT" -o StrictHostKeyChecking=no release_out/* "$SERVER_USER@$SERVER_HOST:$SERVER_PATH/apps/web/public/downloads/"
+          ssh -i ~/.ssh/id_deploy -p "$SERVER_PORT" -o StrictHostKeyChecking=no "$SERVER_USER@$SERVER_HOST" \
+            "ls -t $SERVER_PATH/apps/web/public/downloads/Saqr-Edge-Agent-Setup-*.exe | tail -n +2 | xargs -r rm -f; ls -lh $SERVER_PATH/apps/web/public/downloads/"
