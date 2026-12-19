@@ -14,7 +14,7 @@ const MODEL_SPECS = {
     personClassId: 0,
     phoneClassId: 67,
     defaultConf: 0.20,
-    phoneConf: 0.13
+    phoneConf: 0.45
   },
   face_mask: {
     filename: 'face_mask.onnx',
@@ -701,7 +701,8 @@ class AIEngine {
 
       if (!rawMode) {
         if (modelKey === 'phone') {
-          if (areaRatio > 0.03 || wRatio > 0.14 || hRatio > 0.18 || bw > 90 || bh > 90) {
+          const phoneAspect = bw / bh;
+          if (areaRatio > 0.018 || wRatio > 0.12 || hRatio > 0.16 || bw > 70 || bh > 75 || phoneAspect > 2.0) {
             continue;
           }
         }
@@ -936,7 +937,7 @@ class AIEngine {
             try {
               const cropOut = await this.sessions[modelKey].run({ images: cropTensor });
               const cropData = cropOut.output0 ? cropOut.output0.data : cropOut[Object.keys(cropOut)[0]].data;
-              const roiConf = Math.min(confByModel[modelKey], modelKey === 'phone' ? 0.24 : 0.32);
+              const roiConf = Math.min(confByModel[modelKey], modelKey === 'phone' ? 0.55 : 0.35);
               const cropCands = this._decodeDomainCandidates({
                 modelKey,
                 data: cropData,

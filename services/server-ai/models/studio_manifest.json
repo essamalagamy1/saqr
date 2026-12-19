@@ -13,7 +13,7 @@
       "sha256": "e3bc7d6165baea01d2c4900d225be4744d6cf5b1cd8805c290d26f2eecb7a9fe",
       "backupDir": "storage/training_studio/backups/phone_pre_cctv_upgrade",
       "phoneMode": "custom_only",
-      "conf": 0.35
+      "conf": 0.58
     }
   }
 }

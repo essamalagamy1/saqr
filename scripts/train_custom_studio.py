@@ -520,7 +520,7 @@ def main():
         }
         if model_key == "phone":
             entry["phoneMode"] = "custom_only"
-            entry["conf"] = 0.22
+            entry["conf"] = 0.55
         manifest["models"][model_key] = entry
         atomic_write_json(MANIFEST_FILE, manifest)
         RELOAD_SIGNAL.write_text(now_iso(), encoding="utf-8")
