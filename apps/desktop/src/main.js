@@ -1,7 +1,37 @@
 // Rased Edge Agent — Electron Main Process
 const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, dialog, shell } = require('electron');
+const os = require('os');
 const path = require('path');
 const Store = require('electron-store');
+
+function getLocalIpv4Subnets() {
+  const subnets = new Set();
+  const ifaces = os.networkInterfaces();
+  for (const list of Object.values(ifaces)) {
+    for (const info of (list || [])) {
+      if (info && info.family === 'IPv4' && !info.internal && info.address) {
+        const parts = info.address.split('.');
+        if (parts.length === 4) {
+          subnets.add(`${parts[0]}.${parts[1]}.${parts[2]}.`);
+        }
+      }
+    }
+  }
+  return subnets;
+}
+
+function extractCameraIp(cam) {
+  if (cam?.dvr_ip && /^\d+\.\d+\.\d+\.\d+$/.test(cam.dvr_ip.trim())) {
+    return cam.dvr_ip.trim();
+  }
+  const url = cam?.rtsp_url || cam?.rtspUrl || '';
+  const m = url.match(/@?(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/);
+  return m ? m[1] : '';
+}
+
+function isPrivateIpv4(ip) {
+  return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(ip);
+}
 
 // Config store
 const store = new Store({
@@ -11,6 +41,7 @@ const store = new Store({
     accessToken: { type: 'string', default: '' },
     refreshToken: { type: 'string', default: '' },
     companyId: { type: 'string', default: '' },
+    activeBranchId: { type: 'string', default: '' },
     cameras: { type: 'array', default: [], items: {
       type: 'object',
       properties: {
@@ -456,13 +487,33 @@ ipcMain.handle('cameras:test', async (_, rtspUrl) => {
   }
 });
 
-// Fetch cameras from cloud API
+// Fetch cameras from cloud API (scoped to this branch / local LAN subnet so branches never collide)
 ipcMain.handle('cameras:fetchFromServer', async () => {
   const ApiClient = require('./api-client');
   const client = new ApiClient(store.get('serverUrl'), store.get('accessToken'));
   try {
-    const cameras = await client.getCameras();
-    return { success: true, data: cameras };
+    const allCameras = await client.getCameras();
+    const activeBranchId = store.get('activeBranchId') || '';
+    const localSubnets = getLocalIpv4Subnets();
+
+    const scopedCameras = (Array.isArray(allCameras) ? allCameras : []).filter((cam) => {
+      if (activeBranchId && cam.branch_id && cam.branch_id !== activeBranchId) {
+        return false;
+      }
+      if (localSubnets.size > 0) {
+        const camIp = extractCameraIp(cam);
+        if (camIp && isPrivateIpv4(camIp)) {
+          const parts = camIp.split('.');
+          const prefix = `${parts[0]}.${parts[1]}.${parts[2]}.`;
+          if (!localSubnets.has(prefix)) {
+            return false;
+          }
+        }
+      }
+      return true;
+    });
+
+    return { success: true, data: scopedCameras };
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -484,6 +535,9 @@ ipcMain.handle('branches:list', async () => {
 ipcMain.handle('dvr:connect-and-fetch', async (_, config) => {
   const dvrConnector = require('./dvr-connector');
   try {
+    if (config && config.branchId && config.branchId.length > 20) {
+      store.set('activeBranchId', config.branchId);
+    }
     const result = await dvrConnector.extractDvrChannels(config || {});
     return { success: true, ...result };
   } catch (err) {

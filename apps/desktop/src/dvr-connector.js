@@ -3,10 +3,21 @@
 const http = require('http');
 const net = require('net');
 const crypto = require('crypto');
+const CameraWorker = require('./camera-worker');
 
 class DvrConnector {
   constructor() {
     this.timeout = 3500;
+  }
+
+  /**
+   * URL-encode credentials so special characters (@, #, :, /, %) never break RTSP URLs.
+   */
+  formatRtspAuth(username, password) {
+    if (!username) return '';
+    const u = encodeURIComponent(username);
+    const p = password ? encodeURIComponent(password) : '';
+    return p ? `${u}:${p}@` : `${u}@`;
   }
 
   /**
@@ -107,43 +118,144 @@ class DvrConnector {
   }
 
   /**
-   * Fast RTSP Socket Probe to check if a specific RTSP Channel is alive
+   * Authenticated RTSP DESCRIBE probe: verifies credentials AND confirms the channel
+   * actually advertises a video track (m=video). Rejects 401/404/empty channels.
+   * Returns { ok: boolean, authError: boolean }.
    */
   probeRtspChannel(ip, port, pathStr, username, password) {
     return new Promise((resolve) => {
       const socket = new net.Socket();
-      socket.setTimeout(1200);
+      socket.setTimeout(2500);
+      const rtspUrl = `rtsp://${ip}:${port || 554}${pathStr}`;
+      let step = 1;
+      let buffer = '';
+      let settled = false;
+
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        try { socket.destroy(); } catch {}
+        resolve(result);
+      };
 
       socket.connect(port || 554, ip, () => {
-        const rtspUrl = `rtsp://${ip}:${port || 554}${pathStr}`;
-        // Probe without Basic credentials to prevent Hikvision/Dahua 401 lockout
         const reqStr = `DESCRIBE ${rtspUrl} RTSP/1.0\r\nCSeq: 1\r\nAccept: application/sdp\r\n\r\n`;
         socket.write(reqStr);
       });
 
       socket.on('data', (data) => {
-        const resStr = data.toString();
-        socket.destroy();
-        // 200 OK or 401 Unauthorized means the channel exists on the DVR!
-        // (404 Not Found means channel does not exist)
-        if (resStr.includes('RTSP/1.0 200') || resStr.includes('RTSP/1.0 401')) {
-          resolve(true);
-        } else {
-          resolve(false);
+        buffer += data.toString();
+        if (!buffer.includes('\r\n\r\n')) return;
+
+        const firstLine = buffer.split('\r\n')[0] || '';
+
+        if (firstLine.includes(' 200 ')) {
+          // Wait briefly for SDP body if not yet received
+          if (buffer.includes('m=video')) {
+            return finish({ ok: true, authError: false });
+          }
+          // Check Content-Length to see if body is complete
+          const clMatch = buffer.match(/Content-Length:\s*(\d+)/i);
+          const bodyPart = buffer.split('\r\n\r\n').slice(1).join('\r\n\r\n');
+          if (!clMatch || bodyPart.length >= parseInt(clMatch[1], 10)) {
+            return finish({ ok: bodyPart.includes('m=video'), authError: false });
+          }
+          return;
         }
+
+        if (firstLine.includes(' 401 ')) {
+          if (step === 1 && username) {
+            step = 2;
+            const authHeaders = [];
+            for (const line of buffer.split('\r\n')) {
+              if (line.toLowerCase().startsWith('www-authenticate:')) {
+                authHeaders.push(line.slice('www-authenticate:'.length).trim());
+              }
+            }
+            let authVal = this.generateDigestAuth('DESCRIBE', rtspUrl, authHeaders, username, password || '');
+            if (!authVal) {
+              const basic = Buffer.from(`${username}:${password || ''}`).toString('base64');
+              authVal = `Basic ${basic}`;
+            }
+            buffer = '';
+            const req2 = `DESCRIBE ${rtspUrl} RTSP/1.0\r\nCSeq: 2\r\nAccept: application/sdp\r\nAuthorization: ${authVal}\r\n\r\n`;
+            socket.write(req2);
+            return;
+          }
+          return finish({ ok: false, authError: true });
+        }
+
+        // Any 404 / 454 / 500 / 503 means channel does not exist or has no stream
+        return finish({ ok: false, authError: false });
       });
 
-      socket.on('timeout', () => { socket.destroy(); resolve(false); });
-      socket.on('error', () => resolve(false));
+      socket.on('timeout', () => finish({ ok: false, authError: false }));
+      socket.on('error', () => finish({ ok: false, authError: false }));
+      socket.on('close', () => finish({ ok: false, authError: false }));
     });
+  }
+
+  /**
+   * Verify each candidate channel actually delivers a live video frame via FFmpeg.
+   * Drops unplugged, dead, or no-signal channels before importing.
+   */
+  async verifyLiveChannels(channels, maxConcurrency = 4) {
+    if (!Array.isArray(channels) || channels.length === 0) return [];
+    const worker = new CameraWorker();
+    const verified = [];
+    let idx = 0;
+
+    const runOne = async () => {
+      while (idx < channels.length) {
+        const ch = channels[idx++];
+        const urlsToTry = [ch.subRtspUrl, ch.mainRtspUrl].filter(Boolean);
+        let hasLiveFrame = false;
+        let workingUrl = null;
+
+        for (const url of urlsToTry) {
+          try {
+            const frame = await worker.captureFrame(url, 6500, false);
+            if (frame && frame.length > 4000) {
+              hasLiveFrame = true;
+              workingUrl = url;
+              break;
+            }
+          } catch {
+            // Try next URL variant
+          }
+        }
+
+        if (hasLiveFrame) {
+          // If only sub-stream or main-stream worked, keep channel active
+          if (workingUrl === ch.subRtspUrl && !ch.mainRtspUrl) {
+            ch.mainRtspUrl = workingUrl;
+          }
+          verified.push(ch);
+        } else {
+          console.log(`[DVR-CONNECTOR] ⏭️ Skipping channel ${ch.channelNumber} (${ch.name}) — no active video stream.`);
+        }
+      }
+    };
+
+    const workers = [];
+    const count = Math.min(maxConcurrency, channels.length);
+    for (let i = 0; i < count; i++) workers.push(runOne());
+    await Promise.all(workers);
+
+    verified.sort((a, b) => a.channelNumber - b.channelNumber);
+    return verified;
   }
 
   /**
    * Hikvision / EZVIZ / HiLook ISAPI Channel Extractor
    */
   async fetchHikvision(ip, port, rtspPort, username, password) {
+    const authPart = this.formatRtspAuth(username, password);
     // 1. Device Info
     const devRes = await this.httpGet(ip, port, '/ISAPI/System/deviceInfo', username, password);
+    if (devRes.statusCode === 401) {
+      return { success: false, authError: true, channels: [] };
+    }
     let model = 'Hikvision DVR/NVR';
     let serial = '';
     let firmware = '';
@@ -170,6 +282,9 @@ class DvrConnector {
 
       for (let i = 0; i < matches.length; i++) {
         const chXml = matches[i];
+        if (/<videoInputEnabled>\s*false\s*<\/videoInputEnabled>/i.test(chXml) || /<online>\s*false\s*<\/online>/i.test(chXml)) {
+          continue;
+        }
         const idMatch = chXml.match(/<id>(\d+)<\/id>/i);
         const nameMatch = chXml.match(/<name>([^<]+)<\/name>/i);
         const chNum = idMatch ? parseInt(idMatch[1], 10) : i + 1;
@@ -184,8 +299,8 @@ class DvrConnector {
           status: 'online',
           resolution: '1080p',
           type: 'Analog/BNC',
-          mainRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/Streaming/Channels/${chNum}01`,
-          subRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/Streaming/Channels/${chNum}02`,
+          mainRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/Streaming/Channels/${chNum}01`,
+          subRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/Streaming/Channels/${chNum}02`,
           dvrIp: ip,
           dvrChannel: `CH${chNum}`,
           brand: 'Hikvision'
@@ -227,8 +342,8 @@ class DvrConnector {
           status: 'online',
           resolution: '1080p',
           type: 'IP Camera',
-          mainRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/Streaming/Channels/${chNum}01`,
-          subRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/Streaming/Channels/${chNum}02`,
+          mainRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/Streaming/Channels/${chNum}01`,
+          subRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/Streaming/Channels/${chNum}02`,
           dvrIp: ip,
           dvrChannel: `CH${chNum}`,
           brand: 'Hikvision'
@@ -268,8 +383,8 @@ class DvrConnector {
             status: 'online',
             resolution: '1080p',
             type: 'Streaming Channel',
-            mainRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/Streaming/Channels/${chNum}01`,
-            subRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/Streaming/Channels/${chNum}02`,
+            mainRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/Streaming/Channels/${chNum}01`,
+            subRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/Streaming/Channels/${chNum}02`,
             dvrIp: ip,
             dvrChannel: `CH${chNum}`,
             brand: 'Hikvision'
@@ -295,8 +410,12 @@ class DvrConnector {
    * Dahua / IMOU / CP Plus CGI Channel Extractor
    */
   async fetchDahua(ip, port, rtspPort, username, password) {
+    const authPart = this.formatRtspAuth(username, password);
     // 1. Device Info
     const sysRes = await this.httpGet(ip, port, '/cgi-bin/magicBox.cgi?action=getSystemInfo', username, password);
+    if (sysRes.statusCode === 401) {
+      return { success: false, authError: true, channels: [] };
+    }
     let model = 'Dahua DVR/XVR';
     let serial = '';
     if (sysRes.body) {
@@ -325,8 +444,8 @@ class DvrConnector {
             status: 'online',
             resolution: '1080p',
             type: 'Dahua Stream',
-            mainRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/cam/realmonitor?channel=${chNum}&subtype=0`,
-            subRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/cam/realmonitor?channel=${chNum}&subtype=1`,
+            mainRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/cam/realmonitor?channel=${chNum}&subtype=0`,
+            subRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/cam/realmonitor?channel=${chNum}&subtype=1`,
             dvrIp: ip,
             dvrChannel: `CH${chNum}`,
             brand: 'Dahua'
@@ -347,24 +466,27 @@ class DvrConnector {
    * Universal Fallback: Rapid Parallel RTSP Prober (Up to 16/32 Channels)
    */
   async probeChannelsFallback(ip, rtspPort, username, password, maxChannels = 16) {
+    const authPart = this.formatRtspAuth(username, password);
     const channels = [];
     const probePromises = [];
+    let sawAuthError = false;
 
     for (let ch = 1; ch <= maxChannels; ch++) {
       probePromises.push(
         (async (channelNum) => {
-          // Test Hikvision standard path
+          // Test Hikvision standard path (authenticated DESCRIBE + m=video)
           const hikPath = `/Streaming/Channels/${channelNum}01`;
-          const isHik = await this.probeRtspChannel(ip, rtspPort, hikPath, username, password);
-          if (isHik) {
+          const hikProbe = await this.probeRtspChannel(ip, rtspPort, hikPath, username, password);
+          if (hikProbe.authError) sawAuthError = true;
+          if (hikProbe.ok) {
             return {
               channelNumber: channelNum,
               name: `كاميرا ${channelNum} (قناة CH${channelNum})`,
               status: 'online',
               resolution: '1080p',
               type: 'RTSP Stream',
-              mainRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/Streaming/Channels/${channelNum}01`,
-              subRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/Streaming/Channels/${channelNum}02`,
+              mainRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/Streaming/Channels/${channelNum}01`,
+              subRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/Streaming/Channels/${channelNum}02`,
               dvrIp: ip,
               dvrChannel: `CH${channelNum}`,
               brand: 'Hikvision Compatible'
@@ -373,16 +495,17 @@ class DvrConnector {
 
           // Test Dahua standard path
           const dahuaPath = `/cam/realmonitor?channel=${channelNum}&subtype=0`;
-          const isDahua = await this.probeRtspChannel(ip, rtspPort, dahuaPath, username, password);
-          if (isDahua) {
+          const dahuaProbe = await this.probeRtspChannel(ip, rtspPort, dahuaPath, username, password);
+          if (dahuaProbe.authError) sawAuthError = true;
+          if (dahuaProbe.ok) {
             return {
               channelNumber: channelNum,
               name: `كاميرا ${channelNum} (قناة CH${channelNum})`,
               status: 'online',
               resolution: '1080p',
               type: 'RTSP Stream',
-              mainRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/cam/realmonitor?channel=${channelNum}&subtype=0`,
-              subRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/cam/realmonitor?channel=${channelNum}&subtype=1`,
+              mainRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/cam/realmonitor?channel=${channelNum}&subtype=0`,
+              subRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/cam/realmonitor?channel=${channelNum}&subtype=1`,
               dvrIp: ip,
               dvrChannel: `CH${channelNum}`,
               brand: 'Dahua Compatible'
@@ -391,16 +514,17 @@ class DvrConnector {
 
           // Test Generic /ch{N}/main
           const genericPath = `/ch${channelNum}/main`;
-          const isGeneric = await this.probeRtspChannel(ip, rtspPort, genericPath, username, password);
-          if (isGeneric) {
+          const genericProbe = await this.probeRtspChannel(ip, rtspPort, genericPath, username, password);
+          if (genericProbe.authError) sawAuthError = true;
+          if (genericProbe.ok) {
             return {
               channelNumber: channelNum,
               name: `كاميرا ${channelNum} (قناة CH${channelNum})`,
               status: 'online',
               resolution: '1080p',
               type: 'RTSP Stream',
-              mainRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/ch${channelNum}/main`,
-              subRtspUrl: `rtsp://${username}:${password}@${ip}:${rtspPort}/ch${channelNum}/sub`,
+              mainRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/ch${channelNum}/main`,
+              subRtspUrl: `rtsp://${authPart}${ip}:${rtspPort}/ch${channelNum}/sub`,
               dvrIp: ip,
               dvrChannel: `CH${channelNum}`,
               brand: 'Generic RTSP'
@@ -419,6 +543,7 @@ class DvrConnector {
 
     return {
       success: channels.length > 0,
+      authError: sawAuthError && channels.length === 0,
       brand: channels[0]?.brand || 'Generic DVR',
       device: { model: 'DVR Multi-Channel System', ip, totalChannels: channels.length },
       channels
@@ -466,13 +591,17 @@ class DvrConnector {
 
     console.log(`[DVR-CONNECTOR] 🔍 Connecting to DVR at ${ip}:${httpPort || 80} (User: ${username})...`);
 
+    let candidateResult = null;
+    let sawAuthError = false;
+
     // 1. Try Hikvision ISAPI first if auto or hikvision
     if (brand === 'auto' || brand === 'hikvision') {
       try {
         const hikResult = await this.fetchHikvision(ip, httpPort, rtspPort, username, password);
+        if (hikResult?.authError) sawAuthError = true;
         if (hikResult && hikResult.channels && hikResult.channels.length > 0) {
-          console.log(`[DVR-CONNECTOR] ✅ Hikvision ISAPI success: found ${hikResult.channels.length} channels.`);
-          return hikResult;
+          console.log(`[DVR-CONNECTOR] ✅ Hikvision ISAPI found ${hikResult.channels.length} candidate channels.`);
+          candidateResult = hikResult;
         }
       } catch (err) {
         console.warn('[DVR-CONNECTOR] Hikvision ISAPI failed:', err.message);
@@ -480,28 +609,51 @@ class DvrConnector {
     }
 
     // 2. Try Dahua CGI if auto or dahua
-    if (brand === 'auto' || brand === 'dahua') {
+    if (!candidateResult && (brand === 'auto' || brand === 'dahua')) {
       try {
         const dahuaResult = await this.fetchDahua(ip, httpPort, rtspPort, username, password);
+        if (dahuaResult?.authError) sawAuthError = true;
         if (dahuaResult && dahuaResult.channels && dahuaResult.channels.length > 0) {
-          console.log(`[DVR-CONNECTOR] ✅ Dahua CGI success: found ${dahuaResult.channels.length} channels.`);
-          return dahuaResult;
+          console.log(`[DVR-CONNECTOR] ✅ Dahua CGI found ${dahuaResult.channels.length} candidate channels.`);
+          candidateResult = dahuaResult;
         }
       } catch (err) {
         console.warn('[DVR-CONNECTOR] Dahua CGI failed:', err.message);
       }
     }
 
-    // 3. Fallback: Fast Parallel RTSP Probing
-    console.log(`[DVR-CONNECTOR] ⚡ Running fast parallel RTSP channel prober on port ${rtspPort}...`);
-    const fallbackResult = await this.probeChannelsFallback(ip, rtspPort, username, password, maxChannels);
-    if (fallbackResult && fallbackResult.channels && fallbackResult.channels.length > 0) {
-      console.log(`[DVR-CONNECTOR] ✅ RTSP Prober success: found ${fallbackResult.channels.length} active channels.`);
-      return fallbackResult;
+    // 3. Fallback: Authenticated Parallel RTSP Probing
+    if (!candidateResult) {
+      console.log(`[DVR-CONNECTOR] ⚡ Running authenticated RTSP channel prober on port ${rtspPort}...`);
+      const fallbackResult = await this.probeChannelsFallback(ip, rtspPort, username, password, maxChannels);
+      if (fallbackResult?.authError) sawAuthError = true;
+      if (fallbackResult && fallbackResult.channels && fallbackResult.channels.length > 0) {
+        console.log(`[DVR-CONNECTOR] ✅ RTSP Prober found ${fallbackResult.channels.length} candidate channels.`);
+        candidateResult = fallbackResult;
+      }
     }
 
-    // 4. If no channels were detected
-    throw new Error(`لم يتم العثور على أي قنوات كاميرات نشطة على جهاز الـ NVR عند العنوان (${ip}). يرجى التأكد من تشغيل الجهاز، صحة عنوان الـ IP وكلمة المرور، وتوصيل الكاميرات بالـ NVR.`);
+    // 4. Verify live video stream for every candidate channel so dead/unplugged channels are never imported
+    if (candidateResult && candidateResult.channels.length > 0) {
+      console.log(`[DVR-CONNECTOR] 🎥 Verifying live video stream for ${candidateResult.channels.length} candidate channel(s)...`);
+      const liveChannels = await this.verifyLiveChannels(candidateResult.channels, 4);
+      console.log(`[DVR-CONNECTOR] ✅ Verified ${liveChannels.length}/${candidateResult.channels.length} channel(s) with active live video.`);
+
+      if (liveChannels.length > 0) {
+        return {
+          ...candidateResult,
+          device: { ...candidateResult.device, totalChannels: liveChannels.length },
+          channels: liveChannels
+        };
+      }
+    }
+
+    // 5. Clear actionable error if auth failed or no live streams exist
+    if (sawAuthError) {
+      throw new Error(`فشل تسجيل الدخول إلى جهاز الـ DVR (${ip}): اسم المستخدم أو كلمة المرور غير صحيحة.`);
+    }
+
+    throw new Error(`تم الاتصال بجهاز الـ DVR (${ip}) ولكن لم يتم العثور على أي كاميرا بها بث مباشر فعّال. تأكد من صحة كلمة المرور وتفعيل RTSP وتوصيل الكاميرات.`);
   }
 }
 

@@ -1,11 +1,14 @@
 {
-  "version": "1.5.4",
+  "version": "1.5.5",
   "name": "Smart Operation Edge Agent",
-  "releaseDate": "2026-12-15",
+  "releaseDate": "2026-12-19",
   "asarUrl": "/downloads/app.asar",
   "zipUrl": "/downloads/Saqr-Edge-Agent-Win64.zip",
-  "exeUrl": "/downloads/Saqr-Edge-Agent-Setup-1.5.4.exe",
+  "exeUrl": "/downloads/Saqr-Edge-Agent-Setup-1.5.5.exe",
   "changelog": [
+    "التحقق الفعلي من وجود بث فيديو حي لكل قناة DVR عبر FFmpeg قبل الاستيراد (عدم استيراد القنوات الفارغة أو المعطلة)",
+    "دعم الرموز الخاصة (@ # :) في كلمة مرور الـ DVR وإظهار رسالة واضحة عند خطأ كلمة المرور",
+    "عزل كاميرات كل فرع تلقائياً حسب الشبكة المحلية والفرع حتى لا تتداخل كاميرات الفروع",
     "إصلاح توافق خيارات FFmpeg (-timeout و -fps_mode) لبدء البث المباشر RTSP فوراً",
     "إصلاح اختفاء الكاميرات المحلية عند المزامنة مع منصة جديدة فارغة (رفع الكاميرات المحلية تلقائياً بدل حذفها)",
     "نقل كافة معالجة الذكاء الاصطناعي والـ ByteTrack إلى السيرفر (Server AI) لتخفيف استهلاك جهاز العميل لأقل من 5%",

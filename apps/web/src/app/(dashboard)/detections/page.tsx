@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, Suspense, useMemo } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   Search,
@@ -21,6 +21,7 @@ import {
   X,
   Trash2,
   SlidersHorizontal,
+  Sparkles,
   AlertCircle,
   Building2,
   HardDrive,
@@ -33,6 +34,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { trainingFetch } from '@/lib/training-api';
 
 interface DetectionItem {
   id: string;
@@ -369,8 +371,34 @@ function getTodayLocalDate(): string {
 }
 
 function DetectionsContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const initialSearch = searchParams?.get('search') || '';
+  const [startingAutoTrain, setStartingAutoTrain] = useState(false);
+
+  const handleTrainFromDetections = async () => {
+    if (startingAutoTrain) return;
+    setStartingAutoTrain(true);
+    try {
+      const res = await trainingFetch<{
+        success: boolean;
+        message?: string;
+        jobs?: Array<{ modelKey: string; sampleCount: number }>;
+      }>('/api/training/from-detections', {
+        method: 'POST',
+        body: JSON.stringify({ epochs: 15, useReplay: true }),
+      });
+      const summary = Array.isArray(res.jobs)
+        ? res.jobs.map((j) => `${j.modelKey} (${j.sampleCount})`).join(' • ')
+        : '';
+      alert(`${res.message || 'تم بدء التدريب التلقائي من سجل الرصد بنجاح!'}${summary ? `\n${summary}` : ''}`);
+      router.push('/training');
+    } catch (err: any) {
+      alert(err?.message || 'تعذر بدء التدريب التلقائي من الرصد');
+    } finally {
+      setStartingAutoTrain(false);
+    }
+  };
 
   const [detections, setDetections] = useState<DetectionItem[]>([]);
   const [cameras, setCameras] = useState<any[]>([]);
@@ -788,7 +816,20 @@ function DetectionsContent() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <button
+            onClick={handleTrainFromDetections}
+            disabled={startingAutoTrain}
+            className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-black hover:bg-emerald-400 transition shadow-sm disabled:opacity-60"
+            title="جمع كافة الحالات المراجَعة (المؤكدة والإنذارات الكاذبة) وتشغيل تدريب كل نموذج تلقائياً"
+          >
+            {startingAutoTrain ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+            <span>{startingAutoTrain ? 'جاري تجهيز التدريب...' : 'تدريب من الرصد'}</span>
+          </button>
           <button
             onClick={() => setShowTrainingModal(true)}
             className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-700 transition"
