@@ -98,6 +98,7 @@ function resolveFfmpegPath() {
 class CameraWorker {
   constructor() {
     this.processes = new Map();
+    this.rtspPushes = new Map();
     this.tmpDir = path.join(os.tmpdir(), 'rased-frames');
     if (!fs.existsSync(this.tmpDir)) {
       fs.mkdirSync(this.tmpDir, { recursive: true });
@@ -501,12 +502,98 @@ class CameraWorker {
   }
 
   /**
+   * Push a live H.264 RTSP stream to MediaMTX on-demand when a user watches this camera.
+   */
+  startRtspPush(cameraId, sourceRtspUrl, targetRtspUrl) {
+    if (this.rtspPushes.has(cameraId)) return;
+
+    const ffmpegExe = resolveFfmpegPath();
+    const args = [
+      '-rtsp_transport', 'tcp',
+      '-timeout', '10000000',
+      '-fflags', 'nobuffer',
+      '-flags', 'low_delay',
+      '-i', sourceRtspUrl,
+      '-an',
+      '-c:v', 'libx264',
+      '-preset', 'ultrafast',
+      '-tune', 'zerolatency',
+      '-profile:v', 'baseline',
+      '-pix_fmt', 'yuv420p',
+      '-vf', "scale='min(960,iw)':-2",
+      '-r', '15',
+      '-b:v', '900k',
+      '-maxrate', '1200k',
+      '-bufsize', '1200k',
+      '-g', '30',
+      '-f', 'rtsp',
+      '-rtsp_transport', 'tcp',
+      targetRtspUrl,
+    ];
+
+    let proc = null;
+    try {
+      proc = spawn(ffmpegExe, args, {
+        windowsHide: true,
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+    } catch (err) {
+      console.warn(`[LIVE-PUSH] Failed to spawn ffmpeg for ${cameraId}:`, err.message);
+      return;
+    }
+
+    proc.on('close', () => {
+      const entry = this.rtspPushes.get(cameraId);
+      if (entry && entry.proc === proc) {
+        this.rtspPushes.delete(cameraId);
+      }
+    });
+    proc.on('error', () => {
+      const entry = this.rtspPushes.get(cameraId);
+      if (entry && entry.proc === proc) {
+        this.rtspPushes.delete(cameraId);
+      }
+    });
+
+    this.rtspPushes.set(cameraId, {
+      proc,
+      targetRtspUrl,
+      stop: () => {
+        if (!proc) return;
+        try {
+          if (process.platform === 'win32' && proc.pid) {
+            spawn('taskkill', ['/pid', String(proc.pid), '/f', '/t']);
+          } else {
+            proc.kill('SIGTERM');
+          }
+        } catch {}
+        proc = null;
+      },
+    });
+  }
+
+  stopRtspPush(cameraId) {
+    const entry = this.rtspPushes.get(cameraId);
+    if (entry) {
+      if (typeof entry.stop === 'function') entry.stop();
+      this.rtspPushes.delete(cameraId);
+    }
+  }
+
+  stopAllRtspPushes() {
+    for (const [id] of this.rtspPushes) {
+      this.stopRtspPush(id);
+    }
+  }
+
+  /**
    * Stop all captures.
    */
   stopAll() {
     for (const [id] of this.processes) {
       this.stopCapture(id);
     }
+    this.stopAllRtspPushes();
   }
 }
 

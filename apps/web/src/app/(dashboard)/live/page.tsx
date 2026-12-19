@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { LiveStreamPlayer } from '@/components/dashboard/live-stream-player';
+import { WebRtcStreamPlayer } from '@/components/dashboard/webrtc-stream-player';
 
 interface CameraItem {
   id: string;
@@ -310,14 +311,12 @@ export default function LiveFeedsPage() {
 
             {/* Video Player Display */}
             <div className="relative aspect-video w-full bg-black flex items-center justify-center overflow-hidden border-b border-slate-800">
-              <LiveStreamPlayer
+              <WebRtcStreamPlayer
                 cameraId={activeModalCam.id}
                 cameraName={activeModalCam.name}
                 ip={getCameraIp(activeModalCam)}
                 channel={activeModalCam.dvr_channel || 'CH1'}
-                objectFit="contain"
                 className="w-full h-full select-none"
-                intervalMs={1200}
               />
 
               {/* Live Overlay HUD */}

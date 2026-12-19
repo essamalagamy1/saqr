@@ -17,6 +17,8 @@ class AgentRunner {
     this.seenDetectionIds = new Set();
     this.pendingTimers = [];
     this.pollTimer = null;
+    this.liveDemandTimer = null;
+    this.activeLivePushes = new Set();
     this.stats = {
       framesProcessed: 0,
       detectionsFound: 0,
@@ -39,6 +41,7 @@ class AgentRunner {
 
     this.reloadCameras();
     this._startDetectionPoller();
+    this._startLiveDemandPoller();
   }
 
   _clearPendingTimers() {
@@ -190,6 +193,59 @@ class AgentRunner {
     this.pollTimer = setInterval(poll, 5000);
   }
 
+  _startLiveDemandPoller() {
+    if (this.liveDemandTimer) clearInterval(this.liveDemandTimer);
+
+    const checkDemand = async () => {
+      if (!this.running || !this.apiClient) return;
+      try {
+        const demand = await this.apiClient.getLiveStreamDemand();
+        if (!demand || !Array.isArray(demand.activeCameraIds)) return;
+
+        const wanted = new Set(demand.activeCameraIds);
+        const pushHost = demand.rtspPushHost || 'smartoperation.tech';
+        const pushPort = demand.rtspPushPort || 8554;
+        const localCameras = this.store.get('cameras', []).filter(c => c.enabled !== false);
+        const localById = new Map(localCameras.map(c => [c.id, c]));
+
+        // Stop pushes for cameras no longer being watched
+        for (const camId of Array.from(this.activeLivePushes)) {
+          if (!wanted.has(camId) || !localById.has(camId)) {
+            console.log(`[LIVE-PUSH] ⏹️ Stopping on-demand live stream for ${camId}`);
+            this.cameraWorker.stopRtspPush(camId);
+            this.activeLivePushes.delete(camId);
+          }
+        }
+
+        // Start pushes for local cameras currently requested by viewers
+        for (const camId of wanted) {
+          if (this.activeLivePushes.has(camId)) continue;
+          const cam = localById.get(camId);
+          if (!cam) continue;
+
+          let sourceUrl = cam.subRtspUrl || cam.rtspUrl;
+          if (!sourceUrl) continue;
+          if (cam.rtspUrl && cam.rtspUrl.includes('@') && !sourceUrl.includes('@')) {
+            const authMatch = cam.rtspUrl.match(/^rtsp[s]?:\/\/([^@]+)@/i);
+            if (authMatch) {
+              sourceUrl = sourceUrl.replace(/^rtsp[s]?:\/\//i, `rtsp://${authMatch[1]}@`);
+            }
+          }
+
+          const targetUrl = `rtsp://${pushHost}:${pushPort}/cam_${camId}`;
+          console.log(`[LIVE-PUSH] 📡 Starting on-demand WebRTC live push for ${cam.name} -> ${targetUrl}`);
+          this.cameraWorker.startRtspPush(camId, sourceUrl, targetUrl);
+          this.activeLivePushes.add(camId);
+        }
+      } catch {
+        // Non-blocking poll
+      }
+    };
+
+    checkDemand();
+    this.liveDemandTimer = setInterval(checkDemand, 3000);
+  }
+
   stop() {
     this.running = false;
     this._clearPendingTimers();
@@ -197,6 +253,11 @@ class AgentRunner {
       clearInterval(this.pollTimer);
       this.pollTimer = null;
     }
+    if (this.liveDemandTimer) {
+      clearInterval(this.liveDemandTimer);
+      this.liveDemandTimer = null;
+    }
+    this.activeLivePushes.clear();
     this.cameraWorker.stopAll();
     this.cameraBusy.clear();
     console.log('[AGENT] Stopped.');

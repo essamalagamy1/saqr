@@ -257,6 +257,20 @@ class ApiClient {
     }
   }
 
+  async getLiveStreamDemand() {
+    try {
+      const cleanServer = this.serverUrl.replace(/\/+$/, '').replace(/\/api\/v1$/, '');
+      const res = await safeFetch(`${cleanServer}/api/cameras/live-stream`, {
+        headers: this.headers,
+        timeout: 4000,
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+
   async getRecentDetections(limit = 15) {
     const res = await safeFetch(`${this.baseUrl}/detections?limit=${limit}`, {
       headers: this.headers,

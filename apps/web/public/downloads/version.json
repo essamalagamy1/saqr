@@ -1,11 +1,12 @@
 {
-  "version": "1.5.6",
+  "version": "1.5.7",
   "name": "Smart Operation Edge Agent",
   "releaseDate": "2026-12-19",
   "asarUrl": "/downloads/app.asar",
   "zipUrl": "/downloads/Saqr-Edge-Agent-Win64.zip",
-  "exeUrl": "/downloads/Saqr-Edge-Agent-Setup-1.5.6.exe",
+  "exeUrl": "/downloads/Saqr-Edge-Agent-Setup-1.5.7.exe",
   "changelog": [
+    "دعم البث الحي المتصل عند الطلب (On-Demand WebRTC Live Stream) عند فتح أي كاميرا في المنصة عبر MediaMTX",
     "بدء التطبيق فارغاً على أي جهاز جديد بدون سحب كاميرات الفروع الأخرى تلقائياً إلا عند الربط بـ DVR الفرع",
     "التحقق الفعلي من وجود بث فيديو حي لكل قناة DVR عبر FFmpeg قبل الاستيراد (عدم استيراد القنوات الفارغة أو المعطلة)",
     "دعم الرموز الخاصة (@ # :) في كلمة مرور الـ DVR وإظهار رسالة واضحة عند خطأ كلمة المرور",
