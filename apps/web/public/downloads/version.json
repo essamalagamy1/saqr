@@ -1,11 +1,13 @@
 {
-  "version": "1.5.7",
+  "version": "1.5.8",
   "name": "Smart Operation Edge Agent",
   "releaseDate": "2026-12-19",
   "asarUrl": "/downloads/app.asar",
   "zipUrl": "/downloads/Saqr-Edge-Agent-Win64.zip",
-  "exeUrl": "/downloads/Saqr-Edge-Agent-Setup-1.5.7.exe",
+  "exeUrl": "/downloads/Saqr-Edge-Agent-Setup-1.5.8.exe",
   "changelog": [
+    "التشغيل التلقائي مع بدء تشغيل الويندوز في الخلفية (System Tray) مع منع تكرار النوافذ لضمان استمرار البث بعد إعادة تشغيل الجهاز",
+    "تفعيل التحديث التلقائي الصامت: التطبيق يفحص الإصدارات الجديدة كل 10 دقائق ويحدّث نفسه ويعيد التشغيل تلقائياً بدون تدخل يدوي",
     "دعم البث الحي المتصل عند الطلب (On-Demand WebRTC Live Stream) عند فتح أي كاميرا في المنصة عبر MediaMTX",
     "بدء التطبيق فارغاً على أي جهاز جديد بدون سحب كاميرات الفروع الأخرى تلقائياً إلا عند الربط بـ DVR الفرع",
     "التحقق الفعلي من وجود بث فيديو حي لكل قناة DVR عبر FFmpeg قبل الاستيراد (عدم استيراد القنوات الفارغة أو المعطلة)",

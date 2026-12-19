@@ -1320,6 +1320,8 @@ async function importSelectedDvrChannels() {
 
 // ===== Auto-Updater =====
 let currentAppUpdate = null;
+let autoUpdateInProgress = false;
+let lastAutoAttemptedVersion = '';
 
 async function openUpdateModal() {
   document.getElementById('updateAppModal').style.display = 'flex';
@@ -1387,6 +1389,20 @@ async function checkAppUpdates(isUserInitiated = false) {
         }
 
         btnApply.style.display = 'inline-block';
+      } else if (data.asarUrl && !autoUpdateInProgress && lastAutoAttemptedVersion !== data.latestVersion) {
+        // Silent automatic self-update in background (zero manual intervention across all branches)
+        autoUpdateInProgress = true;
+        lastAutoAttemptedVersion = data.latestVersion;
+        console.log(`[AUTO-UPDATER] New version v${data.latestVersion} detected. Applying silent update automatically...`);
+        rased.updater.apply(data.asarUrl).then((applyRes) => {
+          if (!applyRes || !applyRes.success) {
+            console.warn('[AUTO-UPDATER] Silent update failed:', applyRes?.error);
+            autoUpdateInProgress = false;
+          }
+        }).catch((err) => {
+          console.warn('[AUTO-UPDATER] Silent update error:', err.message);
+          autoUpdateInProgress = false;
+        });
       }
     } else {
       if (navBadge) navBadge.style.display = 'none';
@@ -1482,8 +1498,9 @@ async function init() {
   // Note: Do NOT auto-pull cameras from cloud on launch; each branch PC starts clean
   // and only adds cameras when connected to its own local DVR/NVR (or via manual sync button).
 
-  // Background check for updates without opening modal
-  setTimeout(() => checkAppUpdates(false), 2500);
+  // Silent automatic background update check on launch (after 10s) and every 10 minutes
+  setTimeout(() => checkAppUpdates(false), 10000);
+  setInterval(() => checkAppUpdates(false), 10 * 60 * 1000);
 }
 
 init();

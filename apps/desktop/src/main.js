@@ -52,7 +52,7 @@ const store = new Store({
       }
     }},
     detectionInterval: { type: 'number', default: 3 },
-    autoStart: { type: 'boolean', default: false },
+    autoStart: { type: 'boolean', default: true },
     minimizeToTray: { type: 'boolean', default: true },
     setupComplete: { type: 'boolean', default: false }
   }
@@ -100,12 +100,28 @@ function createSetupWindow() {
   setupWindow.on('closed', () => { setupWindow = null; });
 }
 
-function createMainWindow() {
+function syncAutoStartWithOS(enabled) {
+  if (!app.isPackaged) return;
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: !!enabled,
+      path: process.execPath,
+      args: ['--hidden'],
+    });
+  } catch (err) {
+    console.warn('[STARTUP] Failed to update login item settings:', err.message);
+  }
+}
+
+const isStartedHidden = process.argv.includes('--hidden');
+
+function createMainWindow(startHidden = false) {
   mainWindow = new BrowserWindow({
     width: 1100,
     height: 750,
     minWidth: 900,
     minHeight: 600,
+    show: !startHidden,
     frame: false,
     icon: getIconPath(),
     webPreferences: {
@@ -278,13 +294,7 @@ ipcMain.handle('config:get', (_, key) => store.get(key));
 ipcMain.handle('config:set', (_, key, value) => {
   store.set(key, value);
   if (key === 'autoStart') {
-    try {
-      app.setLoginItemSettings({
-        openAtLogin: !!value,
-        path: process.execPath,
-        args: ['--hidden'],
-      });
-    } catch {}
+    syncAutoStartWithOS(!!value);
   }
   return true;
 });
@@ -310,11 +320,12 @@ ipcMain.handle('setup:complete', async (_, config) => {
   store.set('refreshToken', config.refreshToken);
   store.set('companyId', config.companyId);
   store.set('setupComplete', true);
+  syncAutoStartWithOS(store.get('autoStart') !== false);
 
   if (setupWindow) setupWindow.close();
-  createMainWindow();
+  createMainWindow(false);
   createTray();
-  if (store.get('autoStart')) startAgent();
+  startAgent();
   return true;
 });
 
@@ -814,12 +825,32 @@ ipcMain.on('navigate', (_, page) => {
   }
 });
 
+// Prevent duplicate instances (if user clicks icon while running in tray, show existing window)
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    } else if (setupWindow && !setupWindow.isDestroyed()) {
+      setupWindow.show();
+      setupWindow.focus();
+    }
+  });
+}
+
 // ===== App Lifecycle =====
 app.whenReady().then(() => {
+  // Register app to start automatically with Windows in background (--hidden)
+  syncAutoStartWithOS(store.get('autoStart') !== false);
+
   if (!store.get('setupComplete')) {
     createSetupWindow();
   } else {
-    createMainWindow();
+    createMainWindow(isStartedHidden);
     createTray();
     // Always start background camera capture & AI processing
     startAgent();
