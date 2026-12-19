@@ -134,6 +134,9 @@ export async function POST(req: NextRequest) {
 
   let epochs = 15;
   let useReplay = true;
+  let feedbackFilter: 'both' | 'verified_positive' | 'false_positive' = 'both';
+  let fromDate = '';
+  let toDate = '';
   try {
     const body = await req.json().catch(() => ({}));
     if (body?.epochs) {
@@ -142,11 +145,33 @@ export async function POST(req: NextRequest) {
     if (typeof body?.useReplay === 'boolean') {
       useReplay = body.useReplay;
     }
+    if (body?.feedbackFilter === 'verified_positive' || body?.feedbackFilter === 'false_positive' || body?.feedbackFilter === 'both') {
+      feedbackFilter = body.feedbackFilter;
+    }
+    if (typeof body?.fromDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.fromDate.trim())) {
+      fromDate = body.fromDate.trim();
+    }
+    if (typeof body?.toDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.toDate.trim())) {
+      toDate = body.toDate.trim();
+    }
   } catch {}
 
-  // Fetch reviewed detections for this company from Go API
+  if (fromDate && toDate && fromDate > toDate) {
+    return NextResponse.json(
+      { success: false, error: 'تاريخ البداية لا يمكن أن يكون بعد تاريخ النهاية.' },
+      { status: 400 }
+    );
+  }
+
+  // Fetch reviewed detections for this company from Go API within selected date range
   const authHeader = req.headers.get('authorization') || '';
-  const detRes = await fetch(`${GO_API_BASE}/detections?from=2020-01-01T00:00:00Z`, {
+  const queryParams = new URLSearchParams();
+  queryParams.set('from', fromDate ? `${fromDate}T00:00:00+02:00` : '2020-01-01T00:00:00Z');
+  if (toDate) {
+    queryParams.set('to', `${toDate}T23:59:59+02:00`);
+  }
+
+  const detRes = await fetch(`${GO_API_BASE}/detections?${queryParams.toString()}`, {
     headers: { Authorization: authHeader },
     cache: 'no-store',
   });
@@ -156,15 +181,17 @@ export async function POST(req: NextRequest) {
   const detJson = await detRes.json();
   const allDetections: DetectionRow[] = Array.isArray(detJson?.data) ? detJson.data : [];
 
-  const reviewed = allDetections.filter(
-    (d) => d.feedback_type === 'verified_positive' || d.feedback_type === 'false_positive'
-  );
+  const reviewed = allDetections.filter((d) => {
+    if (feedbackFilter === 'verified_positive') return d.feedback_type === 'verified_positive';
+    if (feedbackFilter === 'false_positive') return d.feedback_type === 'false_positive';
+    return d.feedback_type === 'verified_positive' || d.feedback_type === 'false_positive';
+  });
 
   if (reviewed.length === 0) {
     return NextResponse.json(
       {
         success: false,
-        error: 'لا توجد حالات رصد مراجَعة (اعتماد أو إنذار كاذب) للتدريب عليها بعد. قم بمراجعة الحالات أولاً.',
+        error: 'لا توجد حالات رصد مطابقة للفترة والنوع المحددين. جرّب توسيع الفترة أو مراجعة الحالات أولاً.',
       },
       { status: 400 }
     );
@@ -254,6 +281,14 @@ export async function POST(req: NextRequest) {
     const posCount = samples.filter((s) => !s.isNegative).length;
     const negCount = samples.filter((s) => s.isNegative).length;
 
+    const filterLabel =
+      feedbackFilter === 'verified_positive'
+        ? 'المؤكد فقط'
+        : feedbackFilter === 'false_positive'
+          ? 'الإنذارات المصححة فقط'
+          : 'المؤكد + الإنذارات المصححة';
+    const rangeLabel = fromDate || toDate ? ` | الفترة: ${fromDate || 'البداية'} ← ${toDate || 'الآن'}` : ' | كل الفترات';
+
     const jobMeta = {
       jobId,
       modelKey,
@@ -261,7 +296,7 @@ export async function POST(req: NextRequest) {
       status: 'queued',
       epochs,
       useReplay,
-      batchNotes: `تدريب تلقائي من سجل الرصد (${posCount} حالة مؤكدة، ${negCount} إنذار كاذب)`,
+      batchNotes: `تدريب من الرصد (${filterLabel}${rangeLabel}) — ${posCount} مؤكد، ${negCount} إنذار كاذب`,
       sampleCount: samples.length,
       negativeCount: negCount,
       boxCount: samples.reduce((acc, s) => acc + s.boxes.length, 0),

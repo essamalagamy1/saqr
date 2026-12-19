@@ -375,9 +375,32 @@ function DetectionsContent() {
   const searchParams = useSearchParams();
   const initialSearch = searchParams?.get('search') || '';
   const [startingAutoTrain, setStartingAutoTrain] = useState(false);
+  const [showAutoTrainModal, setShowAutoTrainModal] = useState(false);
+  const [autoTrainFromDate, setAutoTrainFromDate] = useState<string>(() => getTodayLocalDate());
+  const [autoTrainToDate, setAutoTrainToDate] = useState<string>(() => getTodayLocalDate());
+  const [autoTrainFeedback, setAutoTrainFeedback] = useState<'both' | 'verified_positive' | 'false_positive'>('both');
+  const [autoTrainEpochs, setAutoTrainEpochs] = useState<number>(15);
+
+  const applyAutoTrainPreset = (days: number | 'all') => {
+    if (days === 'all') {
+      setAutoTrainFromDate('');
+      setAutoTrainToDate('');
+      return;
+    }
+    const end = new Date();
+    const start = new Date();
+    start.setDate(end.getDate() - (days - 1));
+    const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    setAutoTrainFromDate(fmt(start));
+    setAutoTrainToDate(fmt(end));
+  };
 
   const handleTrainFromDetections = async () => {
     if (startingAutoTrain) return;
+    if (autoTrainFromDate && autoTrainToDate && autoTrainFromDate > autoTrainToDate) {
+      alert('تاريخ البداية لا يمكن أن يكون بعد تاريخ النهاية.');
+      return;
+    }
     setStartingAutoTrain(true);
     try {
       const res = await trainingFetch<{
@@ -386,11 +409,18 @@ function DetectionsContent() {
         jobs?: Array<{ modelKey: string; sampleCount: number }>;
       }>('/api/training/from-detections', {
         method: 'POST',
-        body: JSON.stringify({ epochs: 15, useReplay: true }),
+        body: JSON.stringify({
+          epochs: autoTrainEpochs,
+          useReplay: true,
+          fromDate: autoTrainFromDate || '',
+          toDate: autoTrainToDate || '',
+          feedbackFilter: autoTrainFeedback,
+        }),
       });
       const summary = Array.isArray(res.jobs)
         ? res.jobs.map((j) => `${j.modelKey} (${j.sampleCount})`).join(' • ')
         : '';
+      setShowAutoTrainModal(false);
       alert(`${res.message || 'تم بدء التدريب التلقائي من سجل الرصد بنجاح!'}${summary ? `\n${summary}` : ''}`);
       router.push('/training');
     } catch (err: any) {
@@ -818,10 +848,10 @@ function DetectionsContent() {
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <button
-            onClick={handleTrainFromDetections}
+            onClick={() => setShowAutoTrainModal(true)}
             disabled={startingAutoTrain}
             className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-black hover:bg-emerald-400 transition shadow-sm disabled:opacity-60"
-            title="جمع كافة الحالات المراجَعة (المؤكدة والإنذارات الكاذبة) وتشغيل تدريب كل نموذج تلقائياً"
+            title="تحديد فترة الرصد ونوع الحالات وتشغيل تدريب كل نموذج تلقائياً"
           >
             {startingAutoTrain ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -840,6 +870,145 @@ function DetectionsContent() {
           </button>
         </div>
       </div>
+
+      {/* Auto-Train from Detections Options Modal */}
+      {showAutoTrainModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-[#0d1527] p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-emerald-400" />
+                <h2 className="text-sm font-bold text-white">إعدادات التدريب التلقائي من سجل الرصد</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAutoTrainModal(false)}
+                className="text-slate-400 hover:text-white text-xs"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Date Range */}
+            <div className="space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <label className="font-semibold text-slate-300">فترة الرصد</label>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {[
+                    { label: 'اليوم', val: 1 as const },
+                    { label: 'آخر 3 أيام', val: 3 as const },
+                    { label: 'آخر 7 أيام', val: 7 as const },
+                    { label: 'آخر 30 يوم', val: 30 as const },
+                    { label: 'الكل', val: 'all' as const },
+                  ].map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => applyAutoTrainPreset(p.val)}
+                      className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] text-slate-300 hover:border-emerald-500/50 hover:text-white transition"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <span className="block text-[10px] text-slate-400 mb-1">من تاريخ</span>
+                  <input
+                    type="date"
+                    value={autoTrainFromDate}
+                    onChange={(e) => setAutoTrainFromDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <span className="block text-[10px] text-slate-400 mb-1">إلى تاريخ</span>
+                  <input
+                    type="date"
+                    value={autoTrainToDate}
+                    onChange={(e) => setAutoTrainToDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Feedback Type Selector */}
+            <div className="space-y-2 text-xs">
+              <label className="block font-semibold text-slate-300">نوع الحالات المطلوب التدريب عليها</label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {[
+                  {
+                    value: 'both' as const,
+                    title: 'الاثنين معاً',
+                    desc: 'المؤكد + الإنذار المصحح',
+                    activeCls: 'border-emerald-500 bg-emerald-500/15 text-emerald-300',
+                  },
+                  {
+                    value: 'verified_positive' as const,
+                    title: 'الرصد المؤكد فقط',
+                    desc: 'تثبيت المخالفات الصحيحة',
+                    activeCls: 'border-sky-500 bg-sky-500/15 text-sky-300',
+                  },
+                  {
+                    value: 'false_positive' as const,
+                    title: 'الإنذار المصحح فقط',
+                    desc: 'تجاهل الإنذارات الكاذبة',
+                    activeCls: 'border-rose-500 bg-rose-500/15 text-rose-300',
+                  },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setAutoTrainFeedback(opt.value)}
+                    className={`rounded-xl border p-2.5 text-right transition ${
+                      autoTrainFeedback === opt.value
+                        ? opt.activeCls
+                        : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="font-bold text-xs">{opt.title}</div>
+                    <div className="text-[10px] opacity-80 mt-0.5">{opt.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Epochs */}
+            <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 px-3.5 py-2.5 text-xs">
+              <span className="text-slate-300 font-semibold">عدد الدورات (Epochs)</span>
+              <input
+                type="number"
+                min={5}
+                max={30}
+                value={autoTrainEpochs}
+                onChange={(e) => setAutoTrainEpochs(Math.min(30, Math.max(5, Number(e.target.value) || 15)))}
+                className="w-20 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-center font-mono text-white focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowAutoTrainModal(false)}
+                className="rounded-lg border border-slate-700 px-4 py-2 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleTrainFromDetections}
+                disabled={startingAutoTrain}
+                className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-black hover:bg-emerald-400 disabled:opacity-60"
+              >
+                {startingAutoTrain ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                <span>{startingAutoTrain ? 'جاري بدء التدريب...' : 'بدء التدريب الآن'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Advanced Filter Box */}
       <div className="rounded-xl border border-slate-800 bg-[#0d131f] p-4 space-y-4">
