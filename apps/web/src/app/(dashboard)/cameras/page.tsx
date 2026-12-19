@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Camera, Plus, Video, Trash2, Power, CheckCircle, Clock, RefreshCw, Loader2, AlertCircle, Search, Radio, ShieldCheck, Download, Building2, Sliders, Brain, ChefHat, DoorOpen, Users, Smartphone, ShieldAlert, Sparkles, Check } from 'lucide-react';
+import { Camera, Plus, Video, Trash2, Power, CheckCircle, Clock, RefreshCw, Loader2, AlertCircle, Search, Radio, ShieldCheck, Download, Building2, Sliders, Brain, ChefHat, DoorOpen, Users, Smartphone, ShieldAlert, Sparkles, Check, Pencil } from 'lucide-react';
 import { api } from '@/lib/api';
 
 interface CameraItem {
@@ -124,6 +124,53 @@ export default function CamerasPage() {
     }
     setCooldownSec(parsed.cooldown_seconds || 60);
     setSelectedCamForAi(cam);
+  };
+
+  const [editingCam, setEditingCam] = useState<CameraItem | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editBranchId, setEditBranchId] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const openEditModal = (cam: CameraItem) => {
+    setEditingCam(cam);
+    setEditName(cam.name || '');
+    setEditBranchId(cam.branch_id || branches[0]?.id || '');
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCam || !editName.trim()) return;
+    setSavingEdit(true);
+    try {
+      const updated = await api.patch<{ id: string; name: string; branch_id: string; branch_name: string }>(
+        `/cameras/${editingCam.id}`,
+        {
+          name: editName.trim(),
+          branch_id: editBranchId || undefined,
+        }
+      );
+      setCameras((prev) =>
+        prev.map((c) =>
+          c.id === editingCam.id
+            ? {
+                ...c,
+                name: updated?.name || editName.trim(),
+                branch_id: updated?.branch_id || editBranchId || c.branch_id,
+                branch_name:
+                  updated?.branch_name ||
+                  branches.find((b) => b.id === (updated?.branch_id || editBranchId))?.name ||
+                  c.branch_name,
+              }
+            : c
+        )
+      );
+      setEditingCam(null);
+      setSyncBanner({ type: 'success', message: `تم تحديث بيانات الكاميرا "${editName.trim()}" بنجاح.` });
+    } catch (err: any) {
+      setSyncBanner({ type: 'error', message: err?.message || 'تعذر تحديث بيانات الكاميرا' });
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   const applyPresetRole = (role: 'kitchen' | 'entrance' | 'lobby' | 'warehouse' | 'general') => {
@@ -773,6 +820,14 @@ export default function CamerasPage() {
                       <td className="px-5 py-3.5 text-center">
                         <div className="flex items-center justify-center gap-2">
                           <button
+                            onClick={() => openEditModal(cam)}
+                            title="تعديل اسم الكاميرا والفرع"
+                            className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-amber-400 hover:border-amber-500/40 transition-colors flex items-center gap-1 font-bold px-2.5"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            <span className="text-[10px]">تعديل</span>
+                          </button>
+                          <button
                             onClick={() => openAiConfigModal(cam)}
                             title="تخصيص موديولات الذكاء الاصطناعي والدور"
                             className="p-1.5 rounded-lg bg-sky-500/10 border border-sky-500/20 text-sky-400 hover:bg-sky-500/20 hover:text-sky-300 transition-colors flex items-center gap-1 font-bold px-2.5"
@@ -808,6 +863,71 @@ export default function CamerasPage() {
           </table>
         </div>
       </div>
+
+      {/* Edit Camera Name & Branch Modal */}
+      {editingCam && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#0d1527] p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Pencil className="h-4 w-4 text-amber-400" />
+                <h2 className="text-sm font-bold text-white">تعديل بيانات الكاميرا</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingCam(null)}
+                className="text-slate-400 hover:text-white text-xs"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleSaveEdit} className="space-y-4 text-xs">
+              <div>
+                <label className="mb-1.5 block font-semibold text-slate-300">اسم الكاميرا</label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  placeholder="مثال: كاميرا المطبخ الرئيسي"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block font-semibold text-slate-300">الفرع التابع له</label>
+                <select
+                  value={editBranchId}
+                  onChange={(e) => setEditBranchId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white focus:border-amber-500 focus:outline-none"
+                >
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingCam(null)}
+                  className="rounded-lg border border-slate-700 px-4 py-2 text-slate-300 hover:bg-slate-800"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 font-bold text-black hover:bg-amber-400 disabled:opacity-50"
+                >
+                  {savingEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                  <span>حفظ التعديلات</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Network Auto-Scan Modal */}
       {showScanModal && (

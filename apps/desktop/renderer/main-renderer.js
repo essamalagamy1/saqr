@@ -16,7 +16,6 @@ function showPage(page) {
 
   if (page === 'cameras') {
     loadCameras();
-    fetchServerCameras(true);
   }
   if (page === 'settings') loadSettings();
 }
@@ -1480,11 +1479,8 @@ async function init() {
     if (document.getElementById('settingsVersionText')) document.getElementById('settingsVersionText').textContent = `v${appVersion}`;
   } catch {}
 
-  // Auto-sync cameras from server in background on launch
-  setTimeout(() => fetchServerCameras(true), 1500);
-
-  // Periodic auto-sync cameras from server every 60 seconds
-  setInterval(() => fetchServerCameras(true), 60000);
+  // Note: Do NOT auto-pull cameras from cloud on launch; each branch PC starts clean
+  // and only adds cameras when connected to its own local DVR/NVR (or via manual sync button).
 
   // Background check for updates without opening modal
   setTimeout(() => checkAppUpdates(false), 2500);

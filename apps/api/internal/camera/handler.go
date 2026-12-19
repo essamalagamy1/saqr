@@ -207,6 +207,68 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"success": true, "data": cam})
 }
 
+// Update updates camera name and/or branch_id (tenant-scoped)
+func (h *Handler) Update(c *fiber.Ctx) error {
+	companyID := c.Locals("company_id").(string)
+	id := c.Params("id")
+	var req struct {
+		Name     *string `json:"name"`
+		BranchID *string `json:"branch_id"`
+	}
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "Invalid request body"})
+	}
+
+	// Verify camera belongs to this company
+	var currentName, currentBranchID string
+	err := h.db.QueryRow(c.Context(), `
+		SELECT c.name, c.branch_id::text
+		FROM cameras c
+		JOIN branches b ON c.branch_id = b.id
+		WHERE c.id = $1 AND b.company_id = $2
+	`, id, companyID).Scan(&currentName, &currentBranchID)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"success": false, "error": "Camera not found"})
+	}
+
+	newName := currentName
+	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+		newName = strings.TrimSpace(*req.Name)
+	}
+
+	newBranchID := currentBranchID
+	if req.BranchID != nil && strings.TrimSpace(*req.BranchID) != "" {
+		targetBranch := strings.TrimSpace(*req.BranchID)
+		var exists bool
+		err := h.db.QueryRow(c.Context(), `SELECT EXISTS(SELECT 1 FROM branches WHERE id = $1 AND company_id = $2)`, targetBranch, companyID).Scan(&exists)
+		if err != nil || !exists {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "الفرع المحدد غير موجود"})
+		}
+		newBranchID = targetBranch
+	}
+
+	var updatedName, updatedBranchID, updatedBranchName string
+	err = h.db.QueryRow(c.Context(), `
+		UPDATE cameras
+		SET name = $1, branch_id = $2, updated_at = NOW()
+		WHERE id = $3
+		RETURNING name, branch_id::text, COALESCE((SELECT name FROM branches WHERE id = $2), '')
+	`, newName, newBranchID, id).Scan(&updatedName, &updatedBranchID, &updatedBranchName)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
+	}
+
+	return c.JSON(fiber.Map{
+		"success": true,
+		"data": fiber.Map{
+			"id":          id,
+			"name":        updatedName,
+			"branch_id":   updatedBranchID,
+			"branch_name": updatedBranchName,
+		},
+	})
+}
+
 // UpdateConfig updates camera configuration JSON (roles, enabled services, ROI zones/lines)
 func (h *Handler) UpdateConfig(c *fiber.Ctx) error {
 	id := c.Params("id")

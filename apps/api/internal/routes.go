@@ -66,6 +66,8 @@ func SetupRoutes(app *fiber.App, db *pgxpool.Pool, redisClient *redis.Client, no
 	camGroup := protected.Group("/cameras")
 	camGroup.Get("/", cameraHandler.List)
 	camGroup.Post("/", cameraHandler.Create)
+	camGroup.Patch("/:id", cameraHandler.Update)
+	camGroup.Put("/:id", cameraHandler.Update)
 	camGroup.Patch("/:id/status", cameraHandler.UpdateStatus)
 	camGroup.Patch("/:id/config", cameraHandler.UpdateConfig)
 	camGroup.Delete("/bulk/all", cameraHandler.DeleteAll)
