@@ -104,6 +104,7 @@ export default function TrainingStudioPage() {
   const [testMode, setTestMode] = useState<'raw' | 'prod'>('raw');
   const [testLoading, setTestLoading] = useState(false);
   const [testResult, setTestResult] = useState<any>(null);
+  const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ msg, type });
@@ -323,6 +324,21 @@ export default function TrainingStudioPage() {
       showToast(err.message || 'تعذر بدء التدريب', 'err');
     } finally {
       setStartingJob(false);
+    }
+  };
+
+  const handleRetryJob = async (jobId: string) => {
+    if (retryingJobId) return;
+    setRetryingJobId(jobId);
+    try {
+      await trainingFetch(`/api/training/jobs/${jobId}/retry`, { method: 'POST' });
+      setActiveJobId(jobId);
+      showToast('تمت إعادة تشغيل التدريب بنجاح...');
+      await loadModelsAndJobs();
+    } catch (err: any) {
+      showToast(err?.message || 'تعذر إعادة تشغيل التدريب', 'err');
+    } finally {
+      setRetryingJobId(null);
     }
   };
 
@@ -899,7 +915,7 @@ export default function TrainingStudioPage() {
                 className="flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-5 py-2 text-xs font-bold text-white shadow-lg shadow-emerald-950/50 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 {startingJob ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                <span>بدء التدريب الفعلي على GPU</span>
+                <span>بدء التدريب الفعلي</span>
               </button>
             )}
           </div>
@@ -948,9 +964,32 @@ export default function TrainingStudioPage() {
               />
             </div>
 
-            {activeJobData.job.error && (
-              <div className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3 text-xs text-rose-200">
-                {activeJobData.job.error}
+            {(activeJobData.job.error || activeJobData.job.status === 'failed' || activeJobData.job.status === 'cancelled') && (
+              <div className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-3.5 text-xs text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="font-bold text-rose-300 flex items-center gap-1.5">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    <span>سبب توقف التدريب:</span>
+                  </div>
+                  <p className="text-rose-100/90 leading-relaxed">
+                    {activeJobData.job.error || 'توقفت عملية التدريب قبل الاكتمال.'}
+                  </p>
+                </div>
+                {!isJobRunning && (
+                  <button
+                    type="button"
+                    onClick={() => handleRetryJob(activeJobData.job.jobId)}
+                    disabled={retryingJobId === activeJobData.job.jobId}
+                    className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-bold text-black hover:bg-amber-400 transition disabled:opacity-50"
+                  >
+                    {retryingJobId === activeJobData.job.jobId ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    )}
+                    <span>إعادة التدريب</span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -1288,13 +1327,31 @@ export default function TrainingStudioPage() {
                       <span>{new Date(j.createdAt).toLocaleString('ar-EG')}</span>
                     </td>
                     <td className="py-2.5 px-3">
-                      <button
-                        type="button"
-                        onClick={() => setActiveJobId(j.jobId)}
-                        className="text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
-                      >
-                        عرض التقرير
-                      </button>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setActiveJobId(j.jobId)}
+                          className="text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
+                        >
+                          عرض التقرير
+                        </button>
+                        {j.status !== 'completed' && !isJobRunning && (
+                          <button
+                            type="button"
+                            onClick={() => handleRetryJob(j.jobId)}
+                            disabled={retryingJobId === j.jobId}
+                            className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-bold text-amber-300 hover:bg-amber-500/20 transition disabled:opacity-50"
+                            title={j.error || 'إعادة تشغيل هذه المهمة'}
+                          >
+                            {retryingJobId === j.jobId ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <RotateCcw className="h-3 w-3" />
+                            )}
+                            <span>إعادة</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}

@@ -126,6 +126,39 @@ export function readActiveLock(): { locked: boolean; jobId?: string; pid?: numbe
   }
 }
 
+export function extractFailureReason(logPath: string): string {
+  if (!fs.existsSync(logPath)) {
+    return 'توقفت عملية التدريب قبل بدء كتابة السجل (تحقق من تثبيت بيئة التدريب .venv وصلاحيات التشغيل).';
+  }
+  try {
+    const raw = fs.readFileSync(logPath, 'utf8').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+    const lines = raw.split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
+    const tail = lines.slice(-60);
+
+    // Search backwards for explicit Python/OS error lines
+    for (let i = tail.length - 1; i >= 0; i--) {
+      const line = tail[i];
+      if (/OutOfMemoryError|CUDA out of memory|MemoryError|Cannot allocate memory|\bKilled\b/i.test(line)) {
+        return `نفاد الذاكرة (RAM / OOM) أثناء التدريب: ${line.slice(0, 200)}`;
+      }
+      if (/No space left on device/i.test(line)) {
+        return `المساحة التخزينية على السيرفر ممتلئة: ${line.slice(0, 200)}`;
+      }
+      if (/ImportError|ModuleNotFoundError/i.test(line)) {
+        return `مكتبة ناقصة في بيئة التدريب: ${line.slice(0, 220)}`;
+      }
+      if (/(RuntimeError|ValueError|FileNotFoundError|PermissionError|OSError|AssertionError|Exception|Error):/i.test(line)) {
+        return `فشل التدريب بسبب خطأ برمجي: ${line.slice(0, 240)}`;
+      }
+    }
+
+    const lastLine = tail[tail.length - 1] || '';
+    return `توقفت عملية التدريب فجأة أثناء التنفيذ (غالباً بسبب نفاد الذاكرة RAM/OOM أو إعادة تشغيل الخادم أثناء التدريب). آخر سطر: ${lastLine.slice(0, 140)}`;
+  } catch {
+    return 'توقفت عملية التدريب بشكل غير متوقع';
+  }
+}
+
 export function reconcileJobState(jobPath: string): any {
   const job = JSON.parse(fs.readFileSync(jobPath, 'utf8'));
   const runningStates = new Set(['queued', 'preparing', 'training', 'exporting', 'verifying']);
@@ -136,10 +169,16 @@ export function reconcileJobState(jobPath: string): any {
       job.status = 'completed';
     } else {
       job.status = 'failed';
-      job.error = job.error || 'توقفت عملية التدريب بشكل غير متوقع';
+      const logPath = path.join(path.dirname(jobPath), 'train.log');
+      if (!job.error || job.error === 'توقفت عملية التدريب بشكل غير متوقع') {
+        job.error = extractFailureReason(logPath);
+      }
     }
     job.updatedAt = new Date().toISOString();
     fs.writeFileSync(jobPath, JSON.stringify(job, null, 2), 'utf8');
+  } else if (job.status === 'failed' && (!job.error || job.error === 'توقفت عملية التدريب بشكل غير متوقع')) {
+    const logPath = path.join(path.dirname(jobPath), 'train.log');
+    job.error = extractFailureReason(logPath);
   }
   return job;
 }
