@@ -13,8 +13,10 @@ class DetectionPipeline {
     this.lastAlerts = new Map(); // `${camId}_t${trackId}_${violationType}` -> timestamp
     this.recentHits = new Map(); // `${camId}_t${trackId}_${violationType}` -> [{ ts, cx, cy, score }]
     this.lastAlertSpots = new Map(); // `${camId}_t${trackId}_${violationType}` -> { ts, cx, cy }
-    this.defaultCooldownMs = 45000; // 45s default cooldown between repeated alerts
-    this.staticSpotCooldownMs = 120000; // 120s cooldown when repeating on exact same static spot
+    this.cameraSpots = new Map(); // `${camId}_${violationType}` -> [{ ts, cx, cy }] (trackId-independent anti-duplicate)
+    this.cameraLastAlert = new Map(); // `${camId}_${violationType}` -> timestamp (trackId-independent floor cooldown)
+    this.defaultCooldownMs = 90000; // 90s default cooldown between repeated alerts
+    this.staticSpotCooldownMs = 300000; // 5 min cooldown when repeating near same spot (even if trackId changes)
     this.consensusWindowMs = 35000; // 35s window for multi-frame temporal verification across multi-camera sweeps
   }
 
@@ -70,7 +72,7 @@ class DetectionPipeline {
    * Verify that a violation persists across >= 2 recent frames (or has very high confidence >= 0.72)
    * and apply stricter cooldown if it keeps firing on the exact same stationary spot.
    */
-  _shouldEmitWithVerification(alertKey, box, score, now, cooldownMs) {
+  _shouldEmitWithVerification(alertKey, cameraTypeKey, box, score, now, cooldownMs, fw = 1280, fh = 720) {
     const cx = box ? ((box[0] + box[2]) / 2) : 0;
     const cy = box ? ((box[1] + box[3]) / 2) : 0;
 
@@ -83,24 +85,39 @@ class DetectionPipeline {
       return false;
     }
 
-    // 2. Cooldown & Static-Spot Anti-Loop Check
-    const lastSpot = this.lastAlertSpots.get(alertKey);
-    const lastAlert = this.lastAlerts.get(alertKey);
-    let effectiveCooldown = cooldownMs;
-
-    if (lastSpot && box) {
-      const movedPx = Math.hypot(cx - lastSpot.cx, cy - lastSpot.cy);
-      if (movedPx < 25) {
-        effectiveCooldown = Math.max(cooldownMs, this.staticSpotCooldownMs);
+    // 2. TrackId-independent Spatial Anti-Duplicate Check (same camera + violation type within 14% of frame for 5 minutes)
+    const camSpots = (this.cameraSpots.get(cameraTypeKey) || []).filter(s => (now - s.ts) < this.staticSpotCooldownMs);
+    this.cameraSpots.set(cameraTypeKey, camSpots);
+    if (box) {
+      const nearRecentSpot = camSpots.some(s => {
+        const normDist = Math.hypot((cx - s.cx) / Math.max(1, fw), (cy - s.cy) / Math.max(1, fh));
+        return normDist < 0.14;
+      });
+      if (nearRecentSpot) {
+        return false;
       }
     }
 
+    // 3. TrackId-independent Camera+Type Floor Cooldown (prevents rapid repeats when tracker resets trackId)
+    const effectiveCooldown = Math.max(cooldownMs, this.defaultCooldownMs);
+    const lastCamAlert = this.cameraLastAlert.get(cameraTypeKey);
+    if (lastCamAlert !== undefined && (now - lastCamAlert < effectiveCooldown)) {
+      return false;
+    }
+
+    // 4. Per-Track Cooldown
+    const lastAlert = this.lastAlerts.get(alertKey);
     if (lastAlert !== undefined && (now - lastAlert < effectiveCooldown)) {
       return false;
     }
 
     this.lastAlerts.set(alertKey, now);
     this.lastAlertSpots.set(alertKey, { ts: now, cx, cy });
+    this.cameraLastAlert.set(cameraTypeKey, now);
+    if (box) {
+      camSpots.push({ ts: now, cx, cy });
+      this.cameraSpots.set(cameraTypeKey, camSpots.slice(-20));
+    }
     return true;
   }
 
@@ -144,8 +161,9 @@ class DetectionPipeline {
       for (const { trackId, items } of this._groupByTrack(maskViolations, trackedPersons)) {
         const topViolation = items[0];
         const alertKey = keyScope(trackId, `face_mask_${topViolation.status}`);
+        const camTypeKey = `${camera.id}_face_mask_${topViolation.status}`;
 
-        if (this._shouldEmitWithVerification(alertKey, topViolation.box, topViolation.score, now, cooldown)) {
+        if (this._shouldEmitWithVerification(alertKey, camTypeKey, topViolation.box, topViolation.score, now, cooldown, fw, fh)) {
           const typeName = topViolation.status === 'NO_MASK'
             ? 'سلامة الغذاء: عدم ارتداء الكمامة في بيئة العمل'
             : 'سلامة الغذاء: ارتداء الكمامة بطريقة غير صحيحة';
@@ -177,8 +195,9 @@ class DetectionPipeline {
         const topHands = items.slice(0, 2); // At most 2 hands per person event
         const topBareHand = topHands[0];
         const alertKey = keyScope(trackId, 'gloves_bare_hand');
+        const camTypeKey = `${camera.id}_gloves_bare_hand`;
 
-        if (this._shouldEmitWithVerification(alertKey, topBareHand.box, topBareHand.score, now, cooldown)) {
+        if (this._shouldEmitWithVerification(alertKey, camTypeKey, topBareHand.box, topBareHand.score, now, cooldown, fw, fh)) {
           candidates.push({
             serviceSlug: 'kitchen_ppe',
             type: 'سلامة الغذاء: لمس الأغذية بدون قفازات (يد مكشوفة)',
@@ -205,8 +224,9 @@ class DetectionPipeline {
       for (const { trackId, items } of this._groupByTrack(phones, trackedPersons)) {
         const topPhone = items[0];
         const alertKey = keyScope(trackId, 'phone_usage');
+        const camTypeKey = `${camera.id}_phone_usage`;
 
-        if (this._shouldEmitWithVerification(alertKey, topPhone.box, topPhone.score, now, cooldown)) {
+        if (this._shouldEmitWithVerification(alertKey, camTypeKey, topPhone.box, topPhone.score, now, cooldown, fw, fh)) {
           candidates.push({
             serviceSlug: 'phone_usage',
             type: 'انشغال العامل: استخدام الهاتف المحمول أثناء العمل',
