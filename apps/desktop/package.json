@@ -1,6 +1,6 @@
 {
   "name": "saqr-edge-agent",
-  "version": "1.5.8",
+  "version": "1.5.9",
   "description": "Saqr Edge Agent — Lightweight Windows RTSP Relay & Camera Manager",
   "main": "src/main.js",
   "author": "Saqr",

@@ -1,8 +1,87 @@
 // Rased Edge Agent — Electron Main Process
 const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, dialog, shell } = require('electron');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const Store = require('electron-store');
+
+function probeTcpReachable(ip, port, timeoutMs = 800) {
+  return new Promise((resolve) => {
+    if (!ip) return resolve(false);
+    const socket = new net.Socket();
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      try { socket.destroy(); } catch {}
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+    try {
+      socket.connect(port, ip);
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+async function isDvrIpReachableLocally(ip) {
+  if (!ip) return false;
+  const [p554, p80] = await Promise.all([
+    probeTcpReachable(ip, 554, 800),
+    probeTcpReachable(ip, 80, 800),
+  ]);
+  return p554 || p80;
+}
+
+/**
+ * Removes cameras belonging to OTHER branches from this PC's local electron-store
+ * (without deleting anything on the cloud server).
+ * Matches by local DVR IP reachability (handles multiple branches sharing 192.168.8.x)
+ * and by activeBranchId.
+ */
+async function pruneForeignBranchCameras() {
+  const localCameras = store.get('cameras', []);
+  if (!Array.isArray(localCameras) || localCameras.length === 0) return;
+
+  const uniqueIps = Array.from(
+    new Set(localCameras.map((c) => extractCameraIp(c)).filter(Boolean))
+  );
+  if (uniqueIps.length <= 1) return;
+
+  const reachabilityEntries = await Promise.all(
+    uniqueIps.map(async (ip) => [ip, await isDvrIpReachableLocally(ip)])
+  );
+  const reachableIps = new Set(
+    reachabilityEntries.filter(([, ok]) => ok).map(([ip]) => ip)
+  );
+
+  // Only prune if we positively confirmed at least one local DVR IP on this LAN
+  if (reachableIps.size === 0 || reachableIps.size === uniqueIps.length) return;
+
+  const kept = localCameras.filter((c) => {
+    const ip = extractCameraIp(c);
+    return !ip || reachableIps.has(ip);
+  });
+
+  if (kept.length !== localCameras.length) {
+    console.log(
+      `[BRANCH-ISOLATION] Pruned ${localCameras.length - kept.length} foreign-branch camera(s) from local store. Active local DVR IP(s): ${Array.from(reachableIps).join(', ')}`
+    );
+    store.set('cameras', kept);
+
+    // Infer activeBranchId from the kept local cameras if consistent
+    const keptBranchIds = Array.from(
+      new Set(kept.map((c) => c.branchId || c.branch_id).filter((id) => id && id.length > 20))
+    );
+    if (keptBranchIds.length === 1) {
+      store.set('activeBranchId', keptBranchIds[0]);
+    }
+  }
+}
 
 function getLocalIpv4Subnets() {
   const subnets = new Set();
@@ -498,27 +577,36 @@ ipcMain.handle('cameras:test', async (_, rtspUrl) => {
   }
 });
 
-// Fetch cameras from cloud API (scoped to this branch / local LAN subnet so branches never collide)
+// Fetch cameras from cloud API (scoped to this branch's reachable local DVR IPs & activeBranchId)
 ipcMain.handle('cameras:fetchFromServer', async () => {
   const ApiClient = require('./api-client');
   const client = new ApiClient(store.get('serverUrl'), store.get('accessToken'));
   try {
     const allCameras = await client.getCameras();
+    const list = Array.isArray(allCameras) ? allCameras : [];
     const activeBranchId = store.get('activeBranchId') || '';
     const localSubnets = getLocalIpv4Subnets();
 
-    const scopedCameras = (Array.isArray(allCameras) ? allCameras : []).filter((cam) => {
+    // Check which DVR IPs are actually reachable on THIS branch's LAN
+    const uniqueIps = Array.from(new Set(list.map((c) => extractCameraIp(c)).filter((ip) => ip && isPrivateIpv4(ip))));
+    const reachEntries = await Promise.all(
+      uniqueIps.map(async (ip) => [ip, await isDvrIpReachableLocally(ip)])
+    );
+    const reachableIps = new Set(reachEntries.filter(([, ok]) => ok).map(([ip]) => ip));
+
+    const scopedCameras = list.filter((cam) => {
       if (activeBranchId && cam.branch_id && cam.branch_id !== activeBranchId) {
         return false;
       }
-      if (localSubnets.size > 0) {
-        const camIp = extractCameraIp(cam);
-        if (camIp && isPrivateIpv4(camIp)) {
+      const camIp = extractCameraIp(cam);
+      if (camIp && isPrivateIpv4(camIp)) {
+        if (reachableIps.size > 0) {
+          return reachableIps.has(camIp);
+        }
+        if (localSubnets.size > 0) {
           const parts = camIp.split('.');
           const prefix = `${parts[0]}.${parts[1]}.${parts[2]}.`;
-          if (!localSubnets.has(prefix)) {
-            return false;
-          }
+          if (!localSubnets.has(prefix)) return false;
         }
       }
       return true;
@@ -843,13 +931,15 @@ if (!gotSingleInstanceLock) {
 }
 
 // ===== App Lifecycle =====
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // Register app to start automatically with Windows in background (--hidden)
   syncAutoStartWithOS(store.get('autoStart') !== false);
 
   if (!store.get('setupComplete')) {
     createSetupWindow();
   } else {
+    // Automatically prune cameras belonging to other branches before starting capture
+    await pruneForeignBranchCameras().catch(() => {});
     createMainWindow(isStartedHidden);
     createTray();
     // Always start background camera capture & AI processing
