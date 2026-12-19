@@ -168,12 +168,49 @@ def materialize_dataset(job_dir: Path, model_key: str, use_replay: bool):
         train_entries = [sample_entries[i] for i in range(len(sample_entries)) if i not in val_idx_set]
         val_entries = [sample_entries[i] for i in range(len(sample_entries)) if i in val_idx_set]
 
+    # Cumulative User Memory: archive current job's samples and include prior user corrections
+    memory_dir = STUDIO_DIR / "memory" / model_key
+    mem_imgs_dir = memory_dir / "images"
+    mem_lbls_dir = memory_dir / "labels"
+    mem_imgs_dir.mkdir(parents=True, exist_ok=True)
+    mem_lbls_dir.mkdir(parents=True, exist_ok=True)
+
+    current_hashes = set()
+    for img_path, lbl_content, _ in sample_entries:
+        h = sha256_file(img_path)[:16]
+        if not h:
+            continue
+        current_hashes.add(h)
+        dst_img = mem_imgs_dir / f"mem_{h}{img_path.suffix.lower()}"
+        dst_lbl = mem_lbls_dir / f"mem_{h}.txt"
+        if not dst_img.exists():
+            shutil.copy2(img_path, dst_img)
+        dst_lbl.write_text(lbl_content, encoding="utf-8")
+
+    memory_replay_count = 0
+    prior_mem_imgs = sorted(
+        [
+            p for p in mem_imgs_dir.iterdir()
+            if p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
+            and p.stem.replace("mem_", "") not in current_hashes
+        ],
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    for p in prior_mem_imgs[:40]:
+        dst_stem = f"prior_{p.stem}"
+        shutil.copy2(p, dataset_dir / "images" / "train" / f"{dst_stem}{p.suffix}")
+        lbl_src = mem_lbls_dir / f"{p.stem}.txt"
+        lbl_txt = lbl_src.read_text(encoding="utf-8") if lbl_src.exists() else ""
+        (dataset_dir / "labels" / "train" / f"{dst_stem}.txt").write_text(lbl_txt, encoding="utf-8")
+        memory_replay_count += 1
+
     # Experience Replay from base dataset to prevent catastrophic forgetting
     replay_train_count = 0
     replay_val_count = 0
     base_ds = CV_DIR / cfg["cv_dir"] / "dataset"
 
-    max_replay_train_cap = 25 if model_key == "phone" else 100
+    max_replay_train_cap = 30 if model_key == "phone" else 80
     src_train_imgs = []
     if use_replay and (base_ds / "images" / "train").exists():
         rng = random.Random(42)
@@ -182,8 +219,9 @@ def materialize_dataset(job_dir: Path, model_key: str, use_replay: bool):
         )
         src_train_imgs = rng.sample(all_src_train, min(max_replay_train_cap, len(all_src_train)))
 
-    # Dynamic boost so 1-4 user images aren't drowned out by replay samples (~35-45% user weight)
-    target_user_copies = max(5, min(20, max(5, len(src_train_imgs) // 2) // max(1, len(train_entries))))
+    # Dynamic boost so new user samples carry strong weight (~45-55%) alongside replay & memory
+    other_count = len(src_train_imgs) + memory_replay_count
+    target_user_copies = max(6, min(20, max(6, int(other_count * 0.75)) // max(1, len(train_entries))))
     user_train_count = 0
     for img_path, lbl_content, _ in train_entries:
         for copy_i in range(target_user_copies):
@@ -245,6 +283,7 @@ def materialize_dataset(job_dir: Path, model_key: str, use_replay: bool):
         "user_samples": len(sample_entries),
         "user_train_boosted": user_train_count,
         "user_val": user_val_count,
+        "memory_replay": memory_replay_count,
         "replay_train": replay_train_count,
         "replay_val": replay_val_count,
     }
@@ -343,8 +382,9 @@ def main():
         print(f"[STUDIO] Dataset ready: {ds_stats}", flush=True)
 
         hw = profile_hardware()
-        base_batch = int(hw.get("recommended_batch", 8))
-        device = hw.get("device_arg", "0")
+        device = hw.get("device_arg", "cpu")
+        is_cpu = str(device).lower() == "cpu"
+        base_batch = 4 if is_cpu else int(hw.get("recommended_batch", 8))
         print(f"[STUDIO] Hardware: {hw['device_name']} | VRAM free: {hw['free_vram_gb']} GB | device={device}", flush=True)
 
         base_weights = prod_pt if prod_pt.exists() else (SAQR_ROOT / "yolo26n.pt")
@@ -352,15 +392,24 @@ def main():
 
         run_project = job_dir / "runs"
         batch_candidates = []
-        for b in [base_batch, 4, 2]:
+        for b in ([4, 2] if is_cpu else [base_batch, 4, 2]):
             if b not in batch_candidates:
                 batch_candidates.append(b)
+
+        total_train_imgs = int(ds_stats.get("user_train_boosted", 0)) + int(ds_stats.get("replay_train", 0)) + int(ds_stats.get("memory_replay", 0))
+        has_replay = int(ds_stats.get("replay_train", 0)) > 0
+        lr0 = 0.0004 if has_replay else 0.00025
+        use_mosaic = 0.25 if total_train_imgs >= 16 else 0.0
+        close_mosaic = min(5, max(2, epochs // 3))
 
         train_ok = False
         last_err = None
         for bs in batch_candidates:
             try:
-                print(f"[STUDIO] Launching YOLO.train(weights={base_weights.name}, batch={bs}, epochs={epochs}, device={device})", flush=True)
+                print(
+                    f"[STUDIO] Launching YOLO.train(weights={base_weights.name}, batch={bs}, epochs={epochs}, device={device}, freeze=10, lr0={lr0}, mosaic={use_mosaic})",
+                    flush=True,
+                )
                 model = YOLO(str(base_weights))
                 model.train(
                     data=str(ds_stats["yaml_path"]),
@@ -372,17 +421,28 @@ def main():
                     name="train_run",
                     exist_ok=True,
                     patience=0,
+                    freeze=10,
                     optimizer="AdamW",
-                    lr0=0.0005,
+                    lr0=lr0,
+                    lrf=0.05,
+                    weight_decay=0.0005,
                     warmup_epochs=1.0,
                     cos_lr=True,
-                    mosaic=0.0,
+                    hsv_h=0.015,
+                    hsv_s=0.45,
+                    hsv_v=0.35,
+                    degrees=5.0,
+                    translate=0.12,
+                    scale=0.35,
+                    fliplr=0.5,
+                    mosaic=use_mosaic,
+                    close_mosaic=close_mosaic,
                     erasing=0.0,
                     save=True,
                     val=True,
                     plots=False,
-                    amp=True,
-                    workers=2,
+                    amp=not is_cpu,
+                    workers=0 if is_cpu else 2,
                     seed=42,
                 )
                 train_ok = True
