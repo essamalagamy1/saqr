@@ -9,6 +9,9 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 
+// Ignore SIGINT so pm2 restart saqr-web never interrupts a running training queue
+process.on('SIGINT', () => {});
+
 const SAQR_ROOT = process.env.SAQR_ROOT || path.resolve(__dirname, '..');
 const STUDIO_DIR = path.join(SAQR_ROOT, 'storage', 'training_studio');
 const JOBS_DIR = path.join(STUDIO_DIR, 'jobs');

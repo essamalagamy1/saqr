@@ -12,6 +12,7 @@ import json
 import os
 import random
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -347,6 +348,12 @@ def main():
 
     try:
         os.nice(10)
+    except Exception:
+        pass
+    try:
+        # Ignore SIGINT so pm2 restart saqr-web during CI/CD deploy never kills an active training job.
+        # Explicit cancel button uses SIGTERM and still stops training immediately.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
     except Exception:
         pass
 
