@@ -12,6 +12,7 @@ interface CameraItem {
   id: string;
   name: string;
   branch_id?: string;
+  branch_name?: string;
   zone_name?: string;
   dvr_ip?: string;
   dvr_channel?: string;
@@ -20,9 +21,16 @@ interface CameraItem {
   protocol?: string;
 }
 
+interface BranchItem {
+  id: string;
+  name: string;
+}
+
 export default function LiveFeedsPage() {
   const [cameras, setCameras] = useState<CameraItem[]>([]);
+  const [branches, setBranches] = useState<BranchItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedBranch, setSelectedBranch] = useState('all');
   const [selectedZone, setSelectedZone] = useState('all');
   const [showOverlays, setShowOverlays] = useState(true);
   const [activeModalCam, setActiveModalCam] = useState<CameraItem | null>(null);
@@ -64,9 +72,15 @@ export default function LiveFeedsPage() {
   const fetchCameras = async () => {
     setLoading(true);
     try {
-      const data = await api.get<CameraItem[]>('/cameras/');
-      if (data && Array.isArray(data)) {
-        setCameras(data);
+      const [camsData, branchesData] = await Promise.all([
+        api.get<CameraItem[]>('/cameras/'),
+        api.get<BranchItem[]>('/branches/').catch(() => []),
+      ]);
+      if (camsData && Array.isArray(camsData)) {
+        setCameras(camsData);
+      }
+      if (branchesData && Array.isArray(branchesData)) {
+        setBranches(branchesData);
       }
     } catch (err) {
       console.error('Failed to fetch cameras:', err);
@@ -85,8 +99,9 @@ export default function LiveFeedsPage() {
   };
 
   const displayedCameras = cameras.filter((cam) => {
-    if (selectedZone === 'all') return true;
-    return cam.zone_name === selectedZone;
+    if (selectedBranch !== 'all' && cam.branch_id !== selectedBranch) return false;
+    if (selectedZone !== 'all' && cam.zone_name !== selectedZone) return false;
+    return true;
   });
 
   return (
@@ -100,7 +115,7 @@ export default function LiveFeedsPage() {
               البث المباشر للكاميرات الميدانية
             </h1>
             <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-              {cameras.length} قنوات
+              {displayedCameras.length} قنوات
             </span>
           </div>
           <p className="text-xs text-slate-400 mt-1">
@@ -128,6 +143,22 @@ export default function LiveFeedsPage() {
             <RefreshCw className="h-3.5 w-3.5 text-slate-400" />
             <span>تحديث البث</span>
           </button>
+
+          <select
+            value={selectedBranch}
+            onChange={(e) => setSelectedBranch(e.target.value)}
+            className="rounded-md border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
+          >
+            <option value="all">جميع الفروع ({cameras.length})</option>
+            {branches.map((b) => {
+              const count = cameras.filter((c) => c.branch_id === b.id).length;
+              return (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({count})
+                </option>
+              );
+            })}
+          </select>
 
           <select
             value={selectedZone}

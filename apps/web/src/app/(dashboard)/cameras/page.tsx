@@ -126,10 +126,15 @@ export default function CamerasPage() {
     setSelectedCamForAi(cam);
   };
 
+  const [selectedBranchFilter, setSelectedBranchFilter] = useState('all');
   const [editingCam, setEditingCam] = useState<CameraItem | null>(null);
   const [editName, setEditName] = useState('');
   const [editBranchId, setEditBranchId] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+
+  const filteredCameras = selectedBranchFilter === 'all'
+    ? cameras
+    : cameras.filter((c) => c.branch_id === selectedBranchFilter);
 
   const openEditModal = (cam: CameraItem) => {
     setEditingCam(cam);
@@ -631,7 +636,7 @@ export default function CamerasPage() {
               إدارة الكاميرات وقنوات البث
             </h1>
             <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-              {cameras.length} كاميرات
+              {filteredCameras.length} كاميرات
             </span>
           </div>
           <p className="text-xs text-slate-400 mt-1">
@@ -640,6 +645,21 @@ export default function CamerasPage() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <select
+            value={selectedBranchFilter}
+            onChange={(e) => setSelectedBranchFilter(e.target.value)}
+            className="rounded-md border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
+          >
+            <option value="all">جميع الفروع ({cameras.length})</option>
+            {branches.map((b) => {
+              const count = cameras.filter((c) => c.branch_id === b.id).length;
+              return (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({count})
+                </option>
+              );
+            })}
+          </select>
           <button
             onClick={loadData}
             title="تحديث القائمة"
@@ -751,9 +771,21 @@ export default function CamerasPage() {
                     جاري تحميل الكاميرات من قاعدة البيانات...
                   </td>
                 </tr>
-              ) : cameras.length === 0 ? (
+              ) : filteredCameras.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-500">
+                    {selectedBranchFilter !== 'all' ? (
+                      <div className="space-y-2">
+                        <p className="text-sm text-slate-400">لا توجد كاميرات مسجلة في هذا الفرع حالياً.</p>
+                        <button
+                          onClick={() => setSelectedBranchFilter('all')}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700 transition"
+                        >
+                          عرض جميع الفروع
+                        </button>
+                      </div>
+                    ) : (
+                      <>
                     <p className="mb-4 text-sm text-slate-400">لم يتم تسجيل أي كاميرا حتى الآن في قاعدة البيانات.</p>
                     <div className="flex flex-wrap items-center justify-center gap-3">
                       <button
@@ -783,10 +815,12 @@ export default function CamerasPage() {
                         <span>🔍 فحص واكتشاف كاميرات الشبكة الآن</span>
                       </button>
                     </div>
+                      </>
+                    )}
                   </td>
                 </tr>
               ) : (
-                cameras.map((cam) => {
+                filteredCameras.map((cam) => {
                   const isActive = cam.status === 'active';
                   return (
                     <tr key={cam.id} className="hover:bg-slate-850/50 transition-colors">
