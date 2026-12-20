@@ -16,7 +16,9 @@ import {
   ChevronLeft,
   Video,
   Download,
-  Loader2
+  Loader2,
+  Calendar,
+  X
 } from 'lucide-react';
 import { api, getValidToken, redirectToLogin } from '@/lib/api';
 import { LiveStreamPlayer } from '@/components/dashboard/live-stream-player';
@@ -33,9 +35,35 @@ export default function DashboardPage() {
   const [recentDetections, setRecentDetections] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [exportFromDate, setExportFromDate] = useState<string>('');
+  const [exportToDate, setExportToDate] = useState<string>('');
+  const [exportFeedback, setExportFeedback] = useState<'all' | 'verified_positive' | 'false_positive'>('all');
+  const [exportError, setExportError] = useState<string>('');
+
+  const applyExportPreset = (days: number | 'all') => {
+    setExportError('');
+    if (days === 'all') {
+      setExportFromDate('');
+      setExportToDate('');
+      return;
+    }
+    const end = new Date();
+    const start = new Date();
+    start.setDate(end.getDate() - (days - 1));
+    const fmt = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    setExportFromDate(fmt(start));
+    setExportToDate(fmt(end));
+  };
 
   const handleDownloadAllImagesZip = async () => {
     if (downloadingZip) return;
+    setExportError('');
+    if (exportFromDate && exportToDate && exportFromDate > exportToDate) {
+      setExportError('تاريخ البداية لا يمكن أن يكون بعد تاريخ النهاية.');
+      return;
+    }
     setDownloadingZip(true);
     try {
       const token = await getValidToken();
@@ -44,7 +72,13 @@ export default function DashboardPage() {
         return;
       }
 
-      const res = await fetch('/api/detections/export-zip', {
+      const params = new URLSearchParams();
+      if (exportFromDate) params.set('from', exportFromDate);
+      if (exportToDate) params.set('to', exportToDate);
+      if (exportFeedback !== 'all') params.set('feedback', exportFeedback);
+      const qs = params.toString();
+
+      const res = await fetch(`/api/detections/export-zip${qs ? `?${qs}` : ''}`, {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -64,7 +98,15 @@ export default function DashboardPage() {
       const blob = await res.blob();
       const disposition = res.headers.get('content-disposition') || '';
       const match = disposition.match(/filename="?([^";]+)"?/i);
-      const fileName = match?.[1] || `detections_images_${new Date().toISOString().slice(0, 10)}.zip`;
+      const rangeSuffix =
+        exportFromDate && exportToDate
+          ? `${exportFromDate}_to_${exportToDate}`
+          : exportFromDate
+            ? `from_${exportFromDate}`
+            : exportToDate
+              ? `to_${exportToDate}`
+              : 'all';
+      const fileName = match?.[1] || `detections_images_${rangeSuffix}.zip`;
 
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -74,8 +116,9 @@ export default function DashboardPage() {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setShowExportModal(false);
     } catch (err: any) {
-      alert(err?.message || 'حدث خطأ أثناء تجهيز الملف المضغوط.');
+      setExportError(err?.message || 'حدث خطأ أثناء تجهيز الملف المضغوط.');
     } finally {
       setDownloadingZip(false);
     }
@@ -147,9 +190,12 @@ export default function DashboardPage() {
             <span>تحديث</span>
           </button>
           <button
-            onClick={handleDownloadAllImagesZip}
+            onClick={() => {
+              setExportError('');
+              setShowExportModal(true);
+            }}
             disabled={downloadingZip}
-            title="تنزيل جميع صور الرصد في ملف ZIP مقسم حسب المودل"
+            title="تنزيل صور الرصد في ملف ZIP مقسم حسب المودل"
             className="flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:text-white hover:bg-emerald-600/80 disabled:opacity-60 disabled:cursor-not-allowed transition"
           >
             {downloadingZip ? (
@@ -417,6 +463,139 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
+
+      {/* Export Detection Images Modal */}
+      {showExportModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={() => !downloadingZip && setShowExportModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl border border-slate-800 bg-[#0d131f] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+                  <Calendar className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-white">تنزيل صور الرصد (ZIP)</h2>
+                  <p className="text-[11px] text-slate-400">مقسمة تلقائياً في مجلدات حسب كل مودل</p>
+                </div>
+              </div>
+              <button
+                onClick={() => !downloadingZip && setShowExportModal(false)}
+                disabled={downloadingZip}
+                className="rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              {/* Quick Presets */}
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-300">اختيار سريع للفترة</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: 'اليوم', value: 1 as const },
+                    { label: 'آخر 3 أيام', value: 3 as const },
+                    { label: 'آخر 7 أيام', value: 7 as const },
+                    { label: 'آخر 30 يوم', value: 30 as const },
+                    { label: 'الكل', value: 'all' as const },
+                  ].map((preset) => (
+                    <button
+                      key={String(preset.value)}
+                      type="button"
+                      onClick={() => applyExportPreset(preset.value)}
+                      className="rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:border-emerald-500/50 hover:text-emerald-300 transition"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Date Inputs */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-300">من تاريخ</label>
+                  <input
+                    type="date"
+                    value={exportFromDate}
+                    onChange={(e) => {
+                      setExportError('');
+                      setExportFromDate(e.target.value);
+                    }}
+                    className="w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-300">إلى تاريخ</label>
+                  <input
+                    type="date"
+                    value={exportToDate}
+                    onChange={(e) => {
+                      setExportError('');
+                      setExportToDate(e.target.value);
+                    }}
+                    className="w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Optional Status Filter */}
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">نوع الحالات</label>
+                <select
+                  value={exportFeedback}
+                  onChange={(e) => setExportFeedback(e.target.value as 'all' | 'verified_positive' | 'false_positive')}
+                  className="w-full rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                >
+                  <option value="all">جميع صور الرصد</option>
+                  <option value="verified_positive">الرصد المؤكد فقط</option>
+                  <option value="false_positive">الإنذارات الخاطئة فقط</option>
+                </select>
+              </div>
+
+              {exportError && (
+                <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                  {exportError}
+                </div>
+              )}
+
+              <p className="text-[11px] text-slate-400">
+                اترك التاريخ فارغاً لتنزيل <span className="text-slate-200 font-medium">جميع</span> الصور، مقسمة داخل مجلدات: <span className="font-mono text-slate-300">face_mask / gloves / phone</span> وبداخل كل منها: <span className="font-mono text-slate-300">confirmed / false_positive / unreviewed</span>.
+              </p>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2 border-t border-slate-800/80 pt-3">
+              <button
+                type="button"
+                onClick={() => setShowExportModal(false)}
+                disabled={downloadingZip}
+                className="rounded-md border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 disabled:opacity-50 transition"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadAllImagesZip}
+                disabled={downloadingZip}
+                className="flex items-center gap-1.5 rounded-md bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed transition"
+              >
+                {downloadingZip ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                <span>{downloadingZip ? 'جاري تجهيز الملف...' : 'بدء التنزيل'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

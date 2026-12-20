@@ -16,6 +16,13 @@ const GO_API_BASE = process.env.INTERNAL_API_URL || 'http://127.0.0.1:8080/api/v
 const SNAPSHOT_ROOT = process.env.SNAPSHOT_STORAGE_DIR || path.join(SAQR_ROOT, 'storage', 'snapshots');
 
 type FolderKey = 'face_mask' | 'gloves' | 'phone' | 'other';
+type StatusFolder = 'confirmed' | 'false_positive' | 'unreviewed';
+
+function resolveStatusFolder(feedbackType?: string): StatusFolder {
+  if (feedbackType === 'verified_positive') return 'confirmed';
+  if (feedbackType === 'false_positive') return 'false_positive';
+  return 'unreviewed';
+}
 
 interface DetectionRow {
   id: string;
@@ -124,11 +131,11 @@ export async function GET(req: NextRequest) {
 
   const entries: Array<{ src: string; arc: string }> = [];
   const seenPerFolder = new Set<string>();
-  const counts: Record<FolderKey, number> = {
-    face_mask: 0,
-    gloves: 0,
-    phone: 0,
-    other: 0,
+  const counts: Record<FolderKey, Record<StatusFolder, number>> = {
+    face_mask: { confirmed: 0, false_positive: 0, unreviewed: 0 },
+    gloves: { confirmed: 0, false_positive: 0, unreviewed: 0 },
+    phone: { confirmed: 0, false_positive: 0, unreviewed: 0 },
+    other: { confirmed: 0, false_positive: 0, unreviewed: 0 },
   };
 
   for (const row of filtered) {
@@ -136,7 +143,8 @@ export async function GET(req: NextRequest) {
     if (!snap) continue;
 
     const folder = resolveModelFolder(row);
-    const dedupeKey = `${folder}:${snap.filePath}`;
+    const statusFolder = resolveStatusFolder(row.feedback_type);
+    const dedupeKey = `${folder}/${statusFolder}:${snap.filePath}`;
     if (seenPerFolder.has(dedupeKey)) continue;
     seenPerFolder.add(dedupeKey);
 
@@ -147,9 +155,9 @@ export async function GET(req: NextRequest) {
 
     entries.push({
       src: snap.filePath,
-      arc: `${folder}/${fileName}`,
+      arc: `${folder}/${statusFolder}/${fileName}`,
     });
-    counts[folder] += 1;
+    counts[folder][statusFolder] += 1;
   }
 
   if (entries.length === 0) {
