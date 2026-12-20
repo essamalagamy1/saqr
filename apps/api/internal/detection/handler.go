@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -144,7 +145,21 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	if fromTime != "" || toTime != "" || dateStr != "" {
 		limit = 200
 	}
-	query += fmt.Sprintf(" ORDER BY d.detected_at DESC LIMIT %d", limit)
+	if rawLimit := c.Query("limit"); rawLimit != "" {
+		if parsed, err := strconv.Atoi(rawLimit); err == nil && parsed > 0 {
+			if parsed > 5000 {
+				parsed = 5000
+			}
+			limit = parsed
+		}
+	}
+	offset := 0
+	if rawOffset := c.Query("offset"); rawOffset != "" {
+		if parsed, err := strconv.Atoi(rawOffset); err == nil && parsed >= 0 {
+			offset = parsed
+		}
+	}
+	query += fmt.Sprintf(" ORDER BY d.detected_at DESC LIMIT %d OFFSET %d", limit, offset)
 
 	rows, err := h.db.Query(c.Context(), query, args...)
 	if err != nil {

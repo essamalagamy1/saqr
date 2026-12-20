@@ -14,9 +14,11 @@ import {
   RefreshCw,
   Printer,
   ChevronLeft,
-  Video
+  Video,
+  Download,
+  Loader2
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, getValidToken, redirectToLogin } from '@/lib/api';
 import { LiveStreamPlayer } from '@/components/dashboard/live-stream-player';
 
 export default function DashboardPage() {
@@ -30,6 +32,54 @@ export default function DashboardPage() {
   const [liveCameras, setLiveCameras] = useState<any[]>([]);
   const [recentDetections, setRecentDetections] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [downloadingZip, setDownloadingZip] = useState(false);
+
+  const handleDownloadAllImagesZip = async () => {
+    if (downloadingZip) return;
+    setDownloadingZip(true);
+    try {
+      const token = await getValidToken();
+      if (!token) {
+        redirectToLogin();
+        return;
+      }
+
+      const res = await fetch('/api/detections/export-zip', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      if (res.status === 401) {
+        redirectToLogin();
+        return;
+      }
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error || 'تعذر تنزيل صور الرصد.');
+      }
+
+      const blob = await res.blob();
+      const disposition = res.headers.get('content-disposition') || '';
+      const match = disposition.match(/filename="?([^";]+)"?/i);
+      const fileName = match?.[1] || `detections_images_${new Date().toISOString().slice(0, 10)}.zip`;
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err: any) {
+      alert(err?.message || 'حدث خطأ أثناء تجهيز الملف المضغوط.');
+    } finally {
+      setDownloadingZip(false);
+    }
+  };
 
   const fetchLiveStats = async () => {
     try {
@@ -95,6 +145,19 @@ export default function DashboardPage() {
           >
             <RefreshCw className="h-3.5 w-3.5 text-slate-400" />
             <span>تحديث</span>
+          </button>
+          <button
+            onClick={handleDownloadAllImagesZip}
+            disabled={downloadingZip}
+            title="تنزيل جميع صور الرصد في ملف ZIP مقسم حسب المودل"
+            className="flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:text-white hover:bg-emerald-600/80 disabled:opacity-60 disabled:cursor-not-allowed transition"
+          >
+            {downloadingZip ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            <span>{downloadingZip ? 'جاري التجهيز...' : 'تنزيل صور الرصد (ZIP)'}</span>
           </button>
           <button
             onClick={() => window.print()}
