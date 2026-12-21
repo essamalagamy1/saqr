@@ -42,6 +42,7 @@ function DashboardContent() {
   const [exportFromDate, setExportFromDate] = useState<string>('');
   const [exportToDate, setExportToDate] = useState<string>('');
   const [exportFeedback, setExportFeedback] = useState<'all' | 'verified_positive' | 'false_positive'>('all');
+  const [exportAnnotated, setExportAnnotated] = useState<boolean>(true);
   const [exportError, setExportError] = useState<string>('');
 
   const applyExportPreset = (days: number | 'all') => {
@@ -79,6 +80,7 @@ function DashboardContent() {
       if (exportFromDate) params.set('from', exportFromDate);
       if (exportToDate) params.set('to', exportToDate);
       if (exportFeedback !== 'all') params.set('feedback', exportFeedback);
+      params.set('annotated', exportAnnotated ? '1' : '0');
       const qs = params.toString();
 
       const res = await fetch(`/api/detections/export-zip${qs ? `?${qs}` : ''}`, {
@@ -565,6 +567,17 @@ function DashboardContent() {
                   <option value="false_positive">الإنذارات الخاطئة فقط</option>
                 </select>
               </div>
+
+              {/* Draw bounding boxes toggle */}
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-md border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-200 hover:border-emerald-500/40 transition">
+                <input
+                  type="checkbox"
+                  checked={exportAnnotated}
+                  onChange={(e) => setExportAnnotated(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded accent-emerald-500"
+                />
+                <span>رسم مربع التحديد والتسمية على الصور (ما رصده المودل)</span>
+              </label>
 
               {exportError && (
                 <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
