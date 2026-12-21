@@ -81,6 +81,7 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	cameraID := c.Query("camera_id")
 	serviceType := c.Query("type")
 	severity := c.Query("severity")
+	feedbackFilter := strings.TrimSpace(c.Query("feedback"))
 	fromTime := c.Query("from")
 	toTime := c.Query("to")
 	dateStr := c.Query("date")
@@ -130,6 +131,13 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	if severity != "" {
 		query += fmt.Sprintf(" AND d.severity = $%d", idx)
 		args = append(args, severity)
+		idx++
+	}
+	if feedbackFilter == "unreviewed" {
+		query += " AND COALESCE(d.feedback_type, 'unreviewed') = 'unreviewed' AND d.is_acknowledged = false"
+	} else if feedbackFilter == "verified_positive" || feedbackFilter == "false_positive" {
+		query += fmt.Sprintf(" AND d.feedback_type = $%d", idx)
+		args = append(args, feedbackFilter)
 		idx++
 	}
 	if fromTime != "" {
@@ -479,6 +487,7 @@ func (h *Handler) SubmitFeedback(c *fiber.Ctx) error {
 		SET feedback_type = $1,
 		    training_status = 'pending',
 		    review_notes = $2,
+		    is_read = true,
 		    is_acknowledged = $3,
 		    acknowledged_by = $4,
 		    is_pinned = $5,
@@ -647,7 +656,10 @@ func (h *Handler) Stats(c *fiber.Ctx) error {
 		_ = h.db.QueryRow(c.Context(), `
 			SELECT COUNT(*) FROM detections d
 			LEFT JOIN cameras c ON d.camera_id = c.id
-			WHERE d.company_id = $1 AND d.is_read = false AND COALESCE(d.branch_id, c.branch_id) = ANY($2::uuid[])
+			WHERE d.company_id = $1
+			  AND COALESCE(d.feedback_type, 'unreviewed') = 'unreviewed'
+			  AND d.is_acknowledged = false
+			  AND COALESCE(d.branch_id, c.branch_id) = ANY($2::uuid[])
 		`, companyID, allowedBranches).Scan(&unreadDetections)
 		_ = h.db.QueryRow(c.Context(), `
 			SELECT COUNT(c.id) FROM cameras c 
@@ -656,7 +668,12 @@ func (h *Handler) Stats(c *fiber.Ctx) error {
 		`, companyID, allowedBranches).Scan(&activeCameras)
 	} else {
 		_ = h.db.QueryRow(c.Context(), `SELECT COUNT(*) FROM detections WHERE company_id = $1`, companyID).Scan(&totalDetections)
-		_ = h.db.QueryRow(c.Context(), `SELECT COUNT(*) FROM detections WHERE company_id = $1 AND is_read = false`, companyID).Scan(&unreadDetections)
+		_ = h.db.QueryRow(c.Context(), `
+			SELECT COUNT(*) FROM detections
+			WHERE company_id = $1
+			  AND COALESCE(feedback_type, 'unreviewed') = 'unreviewed'
+			  AND is_acknowledged = false
+		`, companyID).Scan(&unreadDetections)
 		_ = h.db.QueryRow(c.Context(), `
 			SELECT COUNT(c.id) FROM cameras c 
 			JOIN branches b ON c.branch_id = b.id 

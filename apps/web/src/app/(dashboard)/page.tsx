@@ -301,8 +301,8 @@ function DashboardContent() {
 
         {/* Unread / Pending Action */}
         <Link 
-          href="/detections" 
-          className="rounded-lg border border-slate-800/80 bg-[#0d131f] p-4 hover:border-slate-700 transition block group"
+          href="/detections?status=unreviewed" 
+          className="rounded-lg border border-slate-800/80 bg-[#0d131f] p-4 hover:border-red-500/40 transition block group"
         >
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span className="font-medium">المخالفات المعلقة</span>

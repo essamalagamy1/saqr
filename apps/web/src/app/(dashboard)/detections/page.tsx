@@ -379,6 +379,13 @@ function DetectionsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialSearch = searchParams?.get('search') || '';
+  const rawInitialStatus = searchParams?.get('status') || 'all';
+  const initialStatus: 'all' | 'unreviewed' | 'verified_positive' | 'false_positive' =
+    rawInitialStatus === 'unreviewed' ||
+    rawInitialStatus === 'verified_positive' ||
+    rawInitialStatus === 'false_positive'
+      ? rawInitialStatus
+      : 'all';
   const [startingAutoTrain, setStartingAutoTrain] = useState(false);
   const [showAutoTrainModal, setShowAutoTrainModal] = useState(false);
   const [autoTrainFromDate, setAutoTrainFromDate] = useState<string>(() => getTodayLocalDate());
@@ -442,7 +449,8 @@ function DetectionsContent() {
   const [selectedService, setSelectedService] = useState('all');
   const [selectedCamera, setSelectedCamera] = useState('all');
   const [selectedBranch, setSelectedBranch] = useState('all');
-  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayLocalDate());
+  const [selectedReviewStatus, setSelectedReviewStatus] = useState<'all' | 'unreviewed' | 'verified_positive' | 'false_positive'>(initialStatus);
+  const [selectedDate, setSelectedDate] = useState<string>(() => (initialStatus === 'unreviewed' ? '' : getTodayLocalDate()));
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [isLive, setIsLive] = useState(false);
   
@@ -532,15 +540,23 @@ function DetectionsContent() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  const loadData = async (dateValue?: unknown) => {
+  const loadData = async (dateValue?: unknown, statusValue?: string) => {
     const activeDate = typeof dateValue === 'string' ? dateValue : selectedDate;
+    const activeStatus = typeof statusValue === 'string' ? statusValue : selectedReviewStatus;
     try {
-      let detectionsEndpoint = '/detections/';
+      const qs = new URLSearchParams();
       if (activeDate) {
         const start = new Date(`${activeDate}T00:00:00`).toISOString();
         const end = new Date(`${activeDate}T23:59:59.999`).toISOString();
-        detectionsEndpoint = `/detections/?from=${encodeURIComponent(start)}&to=${encodeURIComponent(end)}`;
+        qs.set('from', start);
+        qs.set('to', end);
       }
+      if (activeStatus && activeStatus !== 'all') {
+        qs.set('feedback', activeStatus);
+        qs.set('limit', '300');
+      }
+      const queryStr = qs.toString();
+      const detectionsEndpoint = queryStr ? `/detections/?${queryStr}` : '/detections/';
 
       const [detData, camsData, branchesData, statsData, tStats] = await Promise.all([
         api.get<DetectionItem[]>(detectionsEndpoint),
@@ -702,6 +718,15 @@ function DetectionsContent() {
       if (selectedCamera !== 'all' && d.camera_name !== selectedCamera) return false;
       if (selectedBranch !== 'all' && d.branch_name !== selectedBranch) return false;
 
+      if (selectedReviewStatus === 'unreviewed') {
+        const fb = d.feedback_type || 'unreviewed';
+        if (fb !== 'unreviewed' || d.is_acknowledged) return false;
+      } else if (selectedReviewStatus === 'verified_positive') {
+        if (d.feedback_type !== 'verified_positive' && !d.is_acknowledged) return false;
+      } else if (selectedReviewStatus === 'false_positive') {
+        if (d.feedback_type !== 'false_positive') return false;
+      }
+
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchType = d.type.toLowerCase().includes(q);
@@ -712,7 +737,7 @@ function DetectionsContent() {
 
       return true;
     });
-  }, [detections, selectedService, selectedCamera, selectedBranch, searchQuery]);
+  }, [detections, selectedService, selectedCamera, selectedBranch, selectedReviewStatus, searchQuery]);
 
   return (
     <div className="space-y-6">
@@ -1064,9 +1089,20 @@ function DetectionsContent() {
 
           <div>
             <label className="block text-[11px] font-semibold text-slate-400 mb-1">الحالة</label>
-            <div className="rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs text-slate-300">
-              جميع الحالات (معتمد وغير معتمد)
-            </div>
+            <select
+              value={selectedReviewStatus}
+              onChange={(e) => {
+                const next = e.target.value as 'all' | 'unreviewed' | 'verified_positive' | 'false_positive';
+                setSelectedReviewStatus(next);
+                loadData(selectedDate, next);
+              }}
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-slate-200 focus:outline-none focus:border-sky-500"
+            >
+              <option value="all">جميع الحالات (معتمد وغير معتمد)</option>
+              <option value="unreviewed">المخالفات المعلقة (تتطلب المراجعة)</option>
+              <option value="verified_positive">رصد مؤكد فقط</option>
+              <option value="false_positive">إنذار مصحح / خاطئ فقط</option>
+            </select>
           </div>
         </div>
 
