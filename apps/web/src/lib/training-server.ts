@@ -226,7 +226,25 @@ export function parseTrainLogProgress(logText: string, totalEpochs: number, stat
   };
 }
 
-export async function requireAuth(req: NextRequest, allowQueryToken = false): Promise<{ ok: boolean; companyId?: string }> {
+export interface AuthResult {
+  ok: boolean;
+  status?: number;
+  error?: string;
+  companyId?: string;
+  user?: {
+    id: string;
+    company_id: string;
+    role: string;
+    permissions?: Record<string, boolean>;
+    allowed_branch_ids?: string[];
+  };
+}
+
+export async function requireAuth(
+  req: NextRequest,
+  allowQueryToken = false,
+  requiredPermission?: string
+): Promise<AuthResult> {
   let token = '';
   const authHeader = req.headers.get('authorization') || '';
   if (authHeader.startsWith('Bearer ')) {
@@ -236,20 +254,39 @@ export async function requireAuth(req: NextRequest, allowQueryToken = false): Pr
   }
 
   if (!token || token.length < 16) {
-    return { ok: false };
+    return { ok: false, status: 401, error: 'غير مصرح بالوصول. يرجى تسجيل الدخول.' };
   }
 
   try {
-    const res = await fetch(`${GO_API_BASE}/company/current`, {
+    const res = await fetch(`${GO_API_BASE}/users/me`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
     });
-    if (!res.ok) return { ok: false };
+    if (!res.ok) {
+      return { ok: false, status: 401, error: 'انتهت الجلسة أو تم تعطيل الحساب.' };
+    }
     const json = await res.json();
-    const companyId = json?.data?.id || json?.data?.company_id || '';
-    return { ok: true, companyId };
+    const user = json?.data;
+    if (!user?.id) {
+      return { ok: false, status: 401, error: 'بيانات الجلسة غير صالحة.' };
+    }
+
+    if (requiredPermission && user.role !== 'admin') {
+      const hasPerm = Boolean(user.permissions && user.permissions[requiredPermission]);
+      if (!hasPerm) {
+        return {
+          ok: false,
+          status: 403,
+          error: 'ليس لديك صلاحية تنفيذ هذا الإجراء.',
+          companyId: user.company_id || '',
+          user,
+        };
+      }
+    }
+
+    return { ok: true, companyId: user.company_id || '', user };
   } catch {
-    return { ok: false };
+    return { ok: false, status: 401, error: 'تعذر التحقق من الصلاحيات.' };
   }
 }
 

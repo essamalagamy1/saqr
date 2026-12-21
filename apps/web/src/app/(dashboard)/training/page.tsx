@@ -35,6 +35,8 @@ import {
 } from 'recharts';
 import { AnnotationCanvas, StudioBox, ClassMeta } from '@/components/training/AnnotationCanvas';
 import { fetchAuthorizedImageUrl, trainingFetch } from '@/lib/training-api';
+import { PermissionGuard } from '@/components/auth/permission-guard';
+import { usePermissions } from '@/components/auth/permission-context';
 
 interface StudioModelInfo {
   key: 'face_mask' | 'gloves' | 'phone';
@@ -75,7 +77,10 @@ interface ProofDetection {
   height: number;
 }
 
-export default function TrainingStudioPage() {
+function TrainingStudioContent() {
+  const { can } = usePermissions();
+  const canRunTraining = can('training.run');
+  const canRollback = can('training.rollback');
   const [models, setModels] = useState<StudioModelInfo[]>([]);
   const [selectedModelKey, setSelectedModelKey] = useState<'face_mask' | 'gloves' | 'phone'>('face_mask');
   const [loadingModels, setLoadingModels] = useState(true);
@@ -537,7 +542,7 @@ export default function TrainingStudioPage() {
                         </span>
                       </div>
                     )}
-                    {model.canRollback && (
+                    {canRollback && model.canRollback && (
                       <button
                         type="button"
                         disabled={rollingBack || isJobRunning}
@@ -898,7 +903,7 @@ export default function TrainingStudioPage() {
               <span>دمج عينات الداتاسيت الأساسية (منع النسيان)</span>
             </label>
 
-            {isJobRunning ? (
+            {canRunTraining && (isJobRunning ? (
               <button
                 type="button"
                 onClick={handleCancelJob}
@@ -917,7 +922,7 @@ export default function TrainingStudioPage() {
                 {startingJob ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                 <span>بدء التدريب الفعلي</span>
               </button>
-            )}
+            ))}
           </div>
         </div>
 
@@ -1361,5 +1366,13 @@ export default function TrainingStudioPage() {
         )}
       </section>
     </div>
+  );
+}
+
+export default function TrainingStudioPage() {
+  return (
+    <PermissionGuard permission="training.view">
+      <TrainingStudioContent />
+    </PermissionGuard>
   );
 }

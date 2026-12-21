@@ -5,6 +5,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/rased/api/pkg/middleware"
 )
 
 type Branch struct {
@@ -38,18 +39,25 @@ func NewHandler(db *pgxpool.Pool) *Handler {
 	return &Handler{db: db}
 }
 
-// List lists all branches for the company
+// List lists all branches for the company (scoped to allowed_branch_ids for restricted supervisors)
 func (h *Handler) List(c *fiber.Ctx) error {
 	companyID := c.Locals("company_id").(string)
+	allowedBranches := middleware.AllowedBranches(c)
 
 	query := `
 		SELECT id, company_id, name, COALESCE(address, ''), COALESCE(city, ''), 
 		       COALESCE(latitude, 0), COALESCE(longitude, 0), timezone, is_active, created_at, updated_at
 		FROM branches 
-		WHERE company_id = $1 
-		ORDER BY created_at DESC
+		WHERE company_id = $1
 	`
-	rows, err := h.db.Query(c.Context(), query, companyID)
+	args := []interface{}{companyID}
+	if len(allowedBranches) > 0 {
+		query += ` AND id = ANY($2::uuid[])`
+		args = append(args, allowedBranches)
+	}
+	query += ` ORDER BY created_at DESC`
+
+	rows, err := h.db.Query(c.Context(), query, args...)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
 	}

@@ -22,8 +22,11 @@ import {
 } from 'lucide-react';
 import { api, getValidToken, redirectToLogin } from '@/lib/api';
 import { LiveStreamPlayer } from '@/components/dashboard/live-stream-player';
+import { PermissionGuard } from '@/components/auth/permission-guard';
+import { usePermissions } from '@/components/auth/permission-context';
 
-export default function DashboardPage() {
+function DashboardContent() {
+  const { can } = usePermissions();
   const [stats, setStats] = useState({
     active_cameras: 0,
     active_services: 3,
@@ -189,22 +192,24 @@ export default function DashboardPage() {
             <RefreshCw className="h-3.5 w-3.5 text-slate-400" />
             <span>تحديث</span>
           </button>
-          <button
-            onClick={() => {
-              setExportError('');
-              setShowExportModal(true);
-            }}
-            disabled={downloadingZip}
-            title="تنزيل صور الرصد في ملف ZIP مقسم حسب المودل"
-            className="flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:text-white hover:bg-emerald-600/80 disabled:opacity-60 disabled:cursor-not-allowed transition"
-          >
-            {downloadingZip ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Download className="h-3.5 w-3.5" />
-            )}
-            <span>{downloadingZip ? 'جاري التجهيز...' : 'تنزيل صور الرصد (ZIP)'}</span>
-          </button>
+          {can('detections.export_zip') && (
+            <button
+              onClick={() => {
+                setExportError('');
+                setShowExportModal(true);
+              }}
+              disabled={downloadingZip}
+              title="تنزيل صور الرصد في ملف ZIP مقسم حسب المودل"
+              className="flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:text-white hover:bg-emerald-600/80 disabled:opacity-60 disabled:cursor-not-allowed transition"
+            >
+              {downloadingZip ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              <span>{downloadingZip ? 'جاري التجهيز...' : 'تنزيل صور الرصد (ZIP)'}</span>
+            </button>
+          )}
           <button
             onClick={() => window.print()}
             title="طباعة تقرير العمليات"
@@ -213,13 +218,15 @@ export default function DashboardPage() {
             <Printer className="h-3.5 w-3.5 text-slate-400" />
             <span>تقرير</span>
           </button>
-          <Link
-            href="/live"
-            className="flex items-center gap-1.5 rounded-md bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition"
-          >
-            <Video className="h-3.5 w-3.5" />
-            <span>شاشة البث الكاملة</span>
-          </Link>
+          {can('live.view') && (
+            <Link
+              href="/live"
+              className="flex items-center gap-1.5 rounded-md bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 transition"
+            >
+              <Video className="h-3.5 w-3.5" />
+              <span>شاشة البث الكاملة</span>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -597,5 +604,13 @@ export default function DashboardPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <PermissionGuard permission="dashboard.view">
+      <DashboardContent />
+    </PermissionGuard>
   );
 }

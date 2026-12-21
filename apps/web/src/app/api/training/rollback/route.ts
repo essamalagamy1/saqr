@@ -23,9 +23,9 @@ function atomicCopy(src: string, dst: string) {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req);
+  const auth = await requireAuth(req, false, 'training.rollback');
   if (!auth.ok) {
-    return NextResponse.json({ success: false, error: 'غير مصرح بالدخول' }, { status: 401 });
+    return NextResponse.json({ success: false, error: auth.error || 'غير مصرح بالدخول' }, { status: auth.status || 401 });
   }
 
   const lock = readActiveLock();

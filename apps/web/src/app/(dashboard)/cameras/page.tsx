@@ -3,6 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import { Camera, Plus, Video, Trash2, Power, CheckCircle, Clock, RefreshCw, Loader2, AlertCircle, Search, Radio, ShieldCheck, Download, Building2, Sliders, Brain, ChefHat, DoorOpen, Users, Smartphone, ShieldAlert, Sparkles, Check, Pencil } from 'lucide-react';
 import { api } from '@/lib/api';
+import { PermissionGuard } from '@/components/auth/permission-guard';
+import { usePermissions } from '@/components/auth/permission-context';
 
 interface CameraItem {
   id: string;
@@ -48,7 +50,10 @@ interface DvrChannelItem {
   selected?: boolean;
 }
 
-export default function CamerasPage() {
+function CamerasContent() {
+  const { can } = usePermissions();
+  const canManage = can('cameras.manage');
+  const canDelete = can('cameras.delete');
   const [cameras, setCameras] = useState<CameraItem[]>([]);
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -667,41 +672,45 @@ export default function CamerasPage() {
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
-          <button
-            onClick={handleSyncFromAgent}
-            disabled={syncingAgent}
-            title="جلب ومزامنة الكاميرات المسجلة في تطبيق Smart Operation الميداني (Edge Agent)"
-            className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/60 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition disabled:opacity-50"
-          >
-            {syncingAgent ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
-            ) : (
-              <Download className="h-3.5 w-3.5 text-slate-400" />
-            )}
-            <span>{syncingAgent ? 'جاري الجلب...' : 'جلب من Edge Agent'}</span>
-          </button>
-          <button
-            onClick={() => setShowDvrModal(true)}
-            className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/60 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
-          >
-            <Radio className="h-3.5 w-3.5 text-slate-400" />
-            <span>ربط مسجل DVR / NVR</span>
-          </button>
-          <button
-            onClick={handleStartScan}
-            className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/60 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
-          >
-            <Search className="h-3.5 w-3.5 text-slate-400" />
-            <span>فحص الشبكة (RTSP)</span>
-          </button>
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="flex items-center gap-1.5 rounded-md bg-sky-600 hover:bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white transition"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>إضافة يدوية</span>
-          </button>
-          {cameras.length > 0 && (
+          {canManage && (
+            <>
+              <button
+                onClick={handleSyncFromAgent}
+                disabled={syncingAgent}
+                title="جلب ومزامنة الكاميرات المسجلة في تطبيق Smart Operation الميداني (Edge Agent)"
+                className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/60 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition disabled:opacity-50"
+              >
+                {syncingAgent ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+                ) : (
+                  <Download className="h-3.5 w-3.5 text-slate-400" />
+                )}
+                <span>{syncingAgent ? 'جاري الجلب...' : 'جلب من Edge Agent'}</span>
+              </button>
+              <button
+                onClick={() => setShowDvrModal(true)}
+                className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/60 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
+              >
+                <Radio className="h-3.5 w-3.5 text-slate-400" />
+                <span>ربط مسجل DVR / NVR</span>
+              </button>
+              <button
+                onClick={handleStartScan}
+                className="flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/60 hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition"
+              >
+                <Search className="h-3.5 w-3.5 text-slate-400" />
+                <span>فحص الشبكة (RTSP)</span>
+              </button>
+              <button
+                onClick={() => setShowAddModal(true)}
+                className="flex items-center gap-1.5 rounded-md bg-sky-600 hover:bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white transition"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>إضافة يدوية</span>
+              </button>
+            </>
+          )}
+          {canDelete && cameras.length > 0 && (
             <button
               onClick={handleDeleteAllCameras}
               title="حذف جميع الكاميرات دفعة واحدة"
@@ -853,40 +862,46 @@ export default function CamerasPage() {
                       </td>
                       <td className="px-5 py-3.5 text-center">
                         <div className="flex items-center justify-center gap-2">
-                          <button
-                            onClick={() => openEditModal(cam)}
-                            title="تعديل اسم الكاميرا والفرع"
-                            className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-amber-400 hover:border-amber-500/40 transition-colors flex items-center gap-1 font-bold px-2.5"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            <span className="text-[10px]">تعديل</span>
-                          </button>
-                          <button
-                            onClick={() => openAiConfigModal(cam)}
-                            title="تخصيص موديولات الذكاء الاصطناعي والدور"
-                            className="p-1.5 rounded-lg bg-sky-500/10 border border-sky-500/20 text-sky-400 hover:bg-sky-500/20 hover:text-sky-300 transition-colors flex items-center gap-1 font-bold px-2.5"
-                          >
-                            <Sliders className="h-3.5 w-3.5" />
-                            <span className="text-[10px]">تخصيص AI</span>
-                          </button>
-                          <button
-                            onClick={() => handleToggleStatus(cam)}
-                            title={isActive ? 'إيقاف البث' : 'تفعيل البث'}
-                            className={`p-1.5 rounded-lg border transition ${
-                              isActive
-                                ? 'bg-amber-500/10 border-amber-500/20 text-amber-400 hover:bg-amber-500/20'
-                                : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            <Power className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteCamera(cam.id, cam.name)}
-                            title="حذف الكاميرا نهائياً"
-                            className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-400 hover:text-red-400 hover:border-red-500/30 transition-colors"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {canManage && (
+                            <>
+                              <button
+                                onClick={() => openEditModal(cam)}
+                                title="تعديل اسم الكاميرا والفرع"
+                                className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-amber-400 hover:border-amber-500/40 transition-colors flex items-center gap-1 font-bold px-2.5"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                <span className="text-[10px]">تعديل</span>
+                              </button>
+                              <button
+                                onClick={() => openAiConfigModal(cam)}
+                                title="تخصيص موديولات الذكاء الاصطناعي والدور"
+                                className="p-1.5 rounded-lg bg-sky-500/10 border border-sky-500/20 text-sky-400 hover:bg-sky-500/20 hover:text-sky-300 transition-colors flex items-center gap-1 font-bold px-2.5"
+                              >
+                                <Sliders className="h-3.5 w-3.5" />
+                                <span className="text-[10px]">تخصيص AI</span>
+                              </button>
+                              <button
+                                onClick={() => handleToggleStatus(cam)}
+                                title={isActive ? 'إيقاف البث' : 'تفعيل البث'}
+                                className={`p-1.5 rounded-lg border transition ${
+                                  isActive
+                                    ? 'bg-amber-500/10 border-amber-500/20 text-amber-400 hover:bg-amber-500/20'
+                                    : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                <Power className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
+                          {canDelete && (
+                            <button
+                              onClick={() => handleDeleteCamera(cam.id, cam.name)}
+                              title="حذف الكاميرا نهائياً"
+                              className="p-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-400 hover:text-red-400 hover:border-red-500/30 transition-colors"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1719,5 +1734,13 @@ export default function CamerasPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function CamerasPage() {
+  return (
+    <PermissionGuard permission="cameras.view">
+      <CamerasContent />
+    </PermissionGuard>
   );
 }

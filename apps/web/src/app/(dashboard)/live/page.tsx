@@ -8,6 +8,7 @@ import {
 import { api } from '@/lib/api';
 import { LiveStreamPlayer } from '@/components/dashboard/live-stream-player';
 import { WebRtcStreamPlayer } from '@/components/dashboard/webrtc-stream-player';
+import { PermissionGuard } from '@/components/auth/permission-guard';
 
 interface CameraItem {
   id: string;
@@ -27,7 +28,7 @@ interface BranchItem {
   name: string;
 }
 
-export default function LiveFeedsPage() {
+function LiveFeedsContent() {
   const [cameras, setCameras] = useState<CameraItem[]>([]);
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -378,5 +379,13 @@ export default function LiveFeedsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function LiveFeedsPage() {
+  return (
+    <PermissionGuard permission="live.view">
+      <LiveFeedsContent />
+    </PermissionGuard>
   );
 }

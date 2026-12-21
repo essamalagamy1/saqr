@@ -7,9 +7,9 @@ export async function GET(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
-  const auth = await requireAuth(req, true);
+  const auth = await requireAuth(req, true, 'training.view');
   if (!auth.ok) {
-    return NextResponse.json({ success: false, error: 'غير مصرح بالدخول' }, { status: 401 });
+    return NextResponse.json({ success: false, error: auth.error || 'غير مصرح بالدخول' }, { status: auth.status || 401 });
   }
 
   const jobId = sanitizeId(params.id);

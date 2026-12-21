@@ -51,10 +51,14 @@ export default function LoginPage() {
       <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#0d1527] p-8 shadow-2xl">
         {/* Logo and Header */}
         <div className="text-center mb-8">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-500 to-amber-600 shadow-xl shadow-amber-500/20 mb-3">
-            <ShieldCheck className="h-7 w-7 text-black stroke-[2.5]" />
+          <div className="inline-flex items-center justify-center rounded-2xl bg-white px-5 py-3 shadow-xl shadow-sky-500/10 ring-1 ring-slate-700/40 mb-4">
+            <img
+              src="/logo.png"
+              alt="Flexi Smart Operation"
+              className="h-14 w-auto object-contain"
+            />
           </div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Smart Operation</h1>
+          <h1 className="text-xl font-bold text-white tracking-tight">Smart Operation</h1>
           <p className="text-xs text-slate-400 mt-1">منصة المراقبة والتحليل الذكي لكاميرات المنشآت</p>
         </div>
 

@@ -103,9 +103,9 @@ function parseBoxes(rawBoxes: any, classId: number): Array<{ classId: number; x:
 }
 
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req);
+  const auth = await requireAuth(req, false, 'training.run');
   if (!auth.ok) {
-    return NextResponse.json({ success: false, error: 'غير مصرح بالوصول. يرجى تسجيل الدخول.' }, { status: 401 });
+    return NextResponse.json({ success: false, error: auth.error || 'غير مصرح بالوصول.' }, { status: auth.status || 401 });
   }
 
   ensureStudioDirs();

@@ -85,9 +85,9 @@ function sanitizePart(val?: string, maxLen = 28): string {
 }
 
 export async function GET(req: NextRequest) {
-  const auth = await requireAuth(req);
+  const auth = await requireAuth(req, false, 'detections.export_zip');
   if (!auth.ok) {
-    return NextResponse.json({ success: false, error: 'غير مصرح بالوصول. يرجى تسجيل الدخول.' }, { status: 401 });
+    return NextResponse.json({ success: false, error: auth.error || 'غير مصرح بالوصول.' }, { status: auth.status || 401 });
   }
 
   const authHeader = req.headers.get('authorization') || '';

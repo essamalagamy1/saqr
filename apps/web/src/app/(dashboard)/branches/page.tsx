@@ -3,6 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import { Building2, Plus, MapPin, Camera, Trash2, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { api } from '@/lib/api';
+import { PermissionGuard } from '@/components/auth/permission-guard';
+import { usePermissions } from '@/components/auth/permission-context';
 
 interface BranchItem {
   id: string;
@@ -13,7 +15,9 @@ interface BranchItem {
   cameras_count?: number;
 }
 
-export default function BranchesPage() {
+function BranchesContent() {
+  const { can } = usePermissions();
+  const canManage = can('branches.manage');
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -88,13 +92,15 @@ export default function BranchesPage() {
           >
             <RefreshCw className="h-4 w-4" />
           </button>
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 transition shadow-lg shadow-amber-500/20"
-          >
-            <Plus className="h-4 w-4" />
-            <span>إضافة فرع جديد</span>
-          </button>
+          {canManage && (
+            <button
+              onClick={() => setShowAddModal(true)}
+              className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 transition shadow-lg shadow-amber-500/20"
+            >
+              <Plus className="h-4 w-4" />
+              <span>إضافة فرع جديد</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -135,13 +141,15 @@ export default function BranchesPage() {
                     <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400 border border-emerald-500/20">
                       نشط
                     </span>
-                    <button
-                      onClick={() => handleDelete(b.id, b.name)}
-                      title="حذف الفرع"
-                      className="p-1 rounded bg-slate-800 text-slate-400 hover:text-red-400 transition"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {canManage && (
+                      <button
+                        onClick={() => handleDelete(b.id, b.name)}
+                        title="حذف الفرع"
+                        className="p-1 rounded bg-slate-800 text-slate-400 hover:text-red-400 transition"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -199,5 +207,13 @@ export default function BranchesPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function BranchesPage() {
+  return (
+    <PermissionGuard permission="branches.view">
+      <BranchesContent />
+    </PermissionGuard>
   );
 }

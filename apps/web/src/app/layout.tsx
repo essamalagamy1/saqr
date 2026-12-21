@@ -4,6 +4,13 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'Smart Operation | منصة المراقبة والتحليل البصري الميداني',
   description: 'منظومة الذكاء الاصطناعي لرصد السلامة ومعدات الوقاية الشخصية عبر كاميرات المراقبة الميدانية',
+  icons: {
+    icon: [
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/icon.png', type: 'image/png', sizes: '512x512' },
+    ],
+    apple: '/apple-icon.png',
+  },
 };
 
 export const viewport: Viewport = {

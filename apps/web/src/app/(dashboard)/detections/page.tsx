@@ -35,6 +35,8 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { trainingFetch } from '@/lib/training-api';
+import { PermissionGuard } from '@/components/auth/permission-guard';
+import { usePermissions } from '@/components/auth/permission-context';
 
 interface DetectionItem {
   id: string;
@@ -371,6 +373,9 @@ function getTodayLocalDate(): string {
 }
 
 function DetectionsContent() {
+  const { can } = usePermissions();
+  const canDelete = can('detections.delete');
+  const canRunTraining = can('training.run');
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialSearch = searchParams?.get('search') || '';
@@ -847,19 +852,21 @@ function DetectionsContent() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <button
-            onClick={() => setShowAutoTrainModal(true)}
-            disabled={startingAutoTrain}
-            className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-black hover:bg-emerald-400 transition shadow-sm disabled:opacity-60"
-            title="تحديد فترة الرصد ونوع الحالات وتشغيل تدريب كل نموذج تلقائياً"
-          >
-            {startingAutoTrain ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5" />
-            )}
-            <span>{startingAutoTrain ? 'جاري تجهيز التدريب...' : 'تدريب من الرصد'}</span>
-          </button>
+          {canRunTraining && (
+            <button
+              onClick={() => setShowAutoTrainModal(true)}
+              disabled={startingAutoTrain}
+              className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-black hover:bg-emerald-400 transition shadow-sm disabled:opacity-60"
+              title="تحديد فترة الرصد ونوع الحالات وتشغيل تدريب كل نموذج تلقائياً"
+            >
+              {startingAutoTrain ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              <span>{startingAutoTrain ? 'جاري تجهيز التدريب...' : 'تدريب من الرصد'}</span>
+            </button>
+          )}
           <button
             onClick={() => setShowTrainingModal(true)}
             className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-700 transition"
@@ -1237,18 +1244,20 @@ function DetectionsContent() {
                     {/* Action Icon Buttons */}
                     <div className="flex items-center gap-1">
                       {/* Red Trash Delete Button */}
-                      <button
-                        onClick={(e) => handleDeleteSingle(e, item.id)}
-                        disabled={deletingId === item.id}
-                        title="حذف هذا الاكتشاف"
-                        className="p-1 rounded-md text-red-500 hover:text-red-400 hover:bg-red-500/15 transition disabled:opacity-50"
-                      >
-                        {deletingId === item.id ? (
-                          <Loader2 className="h-4 w-4 animate-spin text-red-400" />
-                        ) : (
-                          <Trash2 className="h-4 w-4 text-red-500" />
-                        )}
-                      </button>
+                      {canDelete && (
+                        <button
+                          onClick={(e) => handleDeleteSingle(e, item.id)}
+                          disabled={deletingId === item.id}
+                          title="حذف هذا الاكتشاف"
+                          className="p-1 rounded-md text-red-500 hover:text-red-400 hover:bg-red-500/15 transition disabled:opacity-50"
+                        >
+                          {deletingId === item.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin text-red-400" />
+                          ) : (
+                            <Trash2 className="h-4 w-4 text-red-500" />
+                          )}
+                        </button>
+                      )}
 
                       {/* Orange Camera Snapshot Button */}
                       <button
@@ -1424,13 +1433,15 @@ function DetectionsContent() {
                 </span>
                 
                 {/* Delete button inside modal */}
-                <button
-                  onClick={(e) => handleDeleteSingle(e, inspectItem.id)}
-                  title="حذف هذا الرصد"
-                  className="p-1.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/15 transition border border-rose-500/30"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                {canDelete && (
+                  <button
+                    onClick={(e) => handleDeleteSingle(e, inspectItem.id)}
+                    title="حذف هذا الرصد"
+                    className="p-1.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/15 transition border border-rose-500/30"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
 
                 <button 
                   onClick={() => setInspectItem(null)} 
@@ -1782,13 +1793,15 @@ function DetectionsContent() {
 
 export default function DetectionsPage() {
   return (
-    <Suspense fallback={
-      <div className="py-20 text-center text-slate-500">
-        <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-amber-500" />
-        جاري تحميل سجل الاكتشافات...
-      </div>
-    }>
-      <DetectionsContent />
-    </Suspense>
+    <PermissionGuard permission="detections.view">
+      <Suspense fallback={
+        <div className="py-20 text-center text-slate-500">
+          <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2 text-amber-500" />
+          جاري تحميل سجل الاكتشافات...
+        </div>
+      }>
+        <DetectionsContent />
+      </Suspense>
+    </PermissionGuard>
   );
 }

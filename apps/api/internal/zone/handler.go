@@ -1,10 +1,12 @@
 package zone
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/rased/api/pkg/middleware"
 )
 
 type Zone struct {
@@ -41,30 +43,27 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	branchID := c.Query("branch_id")
 	companyID := c.Locals("company_id").(string)
 
-	var query string
-	var args []interface{}
+	query := `
+		SELECT z.id, z.branch_id, z.name, COALESCE(z.description, ''), z.type, 
+		       z.polygon_coords::text, z.is_restricted, z.created_at, z.updated_at
+		FROM zones z
+		JOIN branches b ON z.branch_id = b.id
+		WHERE b.company_id = $1
+	`
+	args := []interface{}{companyID}
+	idx := 2
 
 	if branchID != "" {
-		query = `
-			SELECT z.id, z.branch_id, z.name, COALESCE(z.description, ''), z.type, 
-			       z.polygon_coords::text, z.is_restricted, z.created_at, z.updated_at
-			FROM zones z
-			JOIN branches b ON z.branch_id = b.id
-			WHERE z.branch_id = $1 AND b.company_id = $2
-			ORDER BY z.created_at DESC
-		`
-		args = []interface{}{branchID, companyID}
-	} else {
-		query = `
-			SELECT z.id, z.branch_id, z.name, COALESCE(z.description, ''), z.type, 
-			       z.polygon_coords::text, z.is_restricted, z.created_at, z.updated_at
-			FROM zones z
-			JOIN branches b ON z.branch_id = b.id
-			WHERE b.company_id = $1
-			ORDER BY z.created_at DESC
-		`
-		args = []interface{}{companyID}
+		query += fmt.Sprintf(` AND z.branch_id = $%d`, idx)
+		args = append(args, branchID)
+		idx++
 	}
+	if allowedBranches := middleware.AllowedBranches(c); len(allowedBranches) > 0 {
+		query += fmt.Sprintf(` AND z.branch_id = ANY($%d::uuid[])`, idx)
+		args = append(args, allowedBranches)
+		idx++
+	}
+	query += ` ORDER BY z.created_at DESC`
 
 	rows, err := h.db.Query(c.Context(), query, args...)
 	if err != nil {

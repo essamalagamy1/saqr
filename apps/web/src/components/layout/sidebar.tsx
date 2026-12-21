@@ -15,10 +15,13 @@ import {
   ShieldCheck,
   X,
   Radio,
-  Sparkles
+  Sparkles,
+  UserCog
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
+import { usePermissions } from '@/components/auth/permission-context';
+import { PermissionKey } from '@/lib/permissions';
 
 interface SidebarProps {
   isOpen?: boolean;
@@ -27,15 +30,19 @@ interface SidebarProps {
 
 export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
   const pathname = usePathname();
+  const { can, canAny } = usePermissions();
   const [counts, setCounts] = useState<{
     cameras?: number;
     detections?: number;
   }>({});
 
   useEffect(() => {
+    const canFetchCams = canAny(['cameras.view', 'live.view', 'dashboard.view']);
+    const canFetchStats = canAny(['detections.view', 'dashboard.view', 'analytics.view', 'live.view']);
+
     Promise.all([
-      api.get<any[]>('/cameras/').catch(() => []),
-      api.get<any>('/detections/stats').catch(() => null),
+      canFetchCams ? api.get<any[]>('/cameras/').catch(() => []) : Promise.resolve([]),
+      canFetchStats ? api.get<any>('/detections/stats').catch(() => null) : Promise.resolve(null),
     ]).then(([cams, stats]) => {
       const activeCamsCount = Array.isArray(cams) ? cams.filter((c: any) => c.status === 'active' || c.status === 'online').length : 0;
       setCounts({
@@ -43,34 +50,46 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
         detections: stats?.unread_detections ?? 0,
       });
     });
-  }, [pathname]);
+  }, [pathname, canAny]);
 
-  const navSections = [
+  const rawNavSections: Array<{
+    title: string;
+    items: Array<{
+      label: string;
+      href: string;
+      icon: any;
+      permission: PermissionKey;
+      badge?: string;
+      badgeAlert?: boolean;
+    }>;
+  }> = [
     {
       title: 'العمليات والمراقبة',
       items: [
-        { label: 'لوحة العمليات', href: '/', icon: LayoutDashboard },
+        { label: 'لوحة العمليات', href: '/', icon: LayoutDashboard, permission: 'dashboard.view' },
         { 
           label: 'البث المباشر (RTSP)', 
           href: '/live', 
-          icon: Video, 
+          icon: Video,
+          permission: 'live.view',
           badge: counts.cameras && counts.cameras > 0 ? String(counts.cameras) : undefined 
         },
         { 
           label: 'سجل المخالفات والأحداث', 
           href: '/detections', 
-          icon: AlertTriangle, 
+          icon: AlertTriangle,
+          permission: 'detections.view',
           badge: counts.detections && counts.detections > 0 ? String(counts.detections) : undefined,
           badgeAlert: true
         },
-        { label: 'التحليلات ومعدلات الامتثال', href: '/analytics', icon: TrendingUp },
+        { label: 'التحليلات ومعدلات الامتثال', href: '/analytics', icon: TrendingUp, permission: 'analytics.view' },
       ],
     },
     {
       title: 'إدارة الكاميرات والشبكة',
       items: [
-        { label: 'الكاميرات وأجهزة DVR', href: '/cameras', icon: Camera },
-        { label: 'الفروع والمواقع الميدانية', href: '/branches', icon: Building2 },
+        { label: 'الكاميرات وأجهزة DVR', href: '/cameras', icon: Camera, permission: 'cameras.view' },
+        { label: 'الفروع والمواقع الميدانية', href: '/branches', icon: Building2, permission: 'branches.view' },
       ],
     },
     {
@@ -80,16 +99,36 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
           label: 'نماذج YOLO26 المستقلة', 
           href: '/ai-services', 
           icon: BrainCircuit,
+          permission: 'ai_services.view',
           badge: '3 نماذج'
         },
         {
           label: 'مختبر التدريب المخصص',
           href: '/training',
           icon: Sparkles,
+          permission: 'training.view',
+        },
+      ],
+    },
+    {
+      title: 'الإدارة والأمان',
+      items: [
+        {
+          label: 'المشرفين والصلاحيات',
+          href: '/supervisors',
+          icon: UserCog,
+          permission: 'users.view',
         },
       ],
     },
   ];
+
+  const navSections = rawNavSections
+    .map((sec) => ({
+      ...sec,
+      items: sec.items.filter((item) => can(item.permission)),
+    }))
+    .filter((sec) => sec.items.length > 0);
 
   return (
     <aside
@@ -99,23 +138,27 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
       )}
     >
       {/* Brand Header */}
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-800/80 px-5">
+      <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-800/80 px-4">
         <Link 
           href="/" 
           onClick={onClose}
-          className="flex items-center gap-3 group"
+          className="flex items-center gap-2.5 group min-w-0"
         >
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/10 border border-sky-500/20 text-sky-400 group-hover:bg-sky-500/20 transition">
-            <ShieldCheck className="h-4 w-4" />
+          <div className="flex h-10 shrink-0 items-center justify-center rounded-lg bg-white px-2 py-1 shadow-sm ring-1 ring-slate-700/40 group-hover:ring-sky-400/60 transition">
+            <img
+              src="/logo.png"
+              alt="Flexi Smart Operation"
+              className="h-7 w-auto object-contain"
+            />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-base font-bold tracking-tight text-white">Smart Operation</span>
-              <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 border border-slate-700/60">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-bold tracking-tight text-white truncate">Smart Operation</span>
+              <span className="font-mono text-[9px] px-1 py-0.2 rounded bg-slate-800 text-slate-300 border border-slate-700/60 shrink-0">
                 PRO
               </span>
             </div>
-            <p className="text-[10px] text-slate-400 font-medium">نظام المراقبة والتحليل البصري</p>
+            <p className="text-[10px] text-slate-400 font-medium truncate">نظام المراقبة والتحليل البصري</p>
           </div>
         </Link>
 

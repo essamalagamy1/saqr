@@ -13,6 +13,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rased/api/internal/notification"
+	"github.com/rased/api/pkg/middleware"
 	"github.com/rased/api/pkg/redis"
 )
 
@@ -107,8 +108,13 @@ func (h *Handler) List(c *fiber.Ctx) error {
 
 	idx := 2
 	if branchID != "" {
-		query += fmt.Sprintf(" AND d.branch_id = $%d", idx)
+		query += fmt.Sprintf(" AND COALESCE(d.branch_id, c.branch_id) = $%d", idx)
 		args = append(args, branchID)
+		idx++
+	}
+	if allowedBranches := middleware.AllowedBranches(c); len(allowedBranches) > 0 {
+		query += fmt.Sprintf(" AND COALESCE(d.branch_id, c.branch_id) = ANY($%d::uuid[])", idx)
+		args = append(args, allowedBranches)
 		idx++
 	}
 	if cameraID != "" {
@@ -628,15 +634,34 @@ func (h *Handler) ProcessTiers(c *fiber.Ctx) error {
 // Stats returns KPI counts for dashboard
 func (h *Handler) Stats(c *fiber.Ctx) error {
 	companyID := c.Locals("company_id").(string)
+	allowedBranches := middleware.AllowedBranches(c)
 
 	var totalDetections, unreadDetections, activeCameras, activeServices int
 
-	_ = h.db.QueryRow(c.Context(), `SELECT COUNT(*) FROM detections WHERE company_id = $1`, companyID).Scan(&totalDetections)
-	_ = h.db.QueryRow(c.Context(), `SELECT COUNT(*) FROM detections WHERE company_id = $1 AND is_read = false`, companyID).Scan(&unreadDetections)
-	_ = h.db.QueryRow(c.Context(), `
-		SELECT COUNT(c.id) FROM cameras c 
-		JOIN branches b ON c.branch_id = b.id 
-		WHERE b.company_id = $1 AND c.status = 'active'`, companyID).Scan(&activeCameras)
+	if len(allowedBranches) > 0 {
+		_ = h.db.QueryRow(c.Context(), `
+			SELECT COUNT(*) FROM detections d
+			LEFT JOIN cameras c ON d.camera_id = c.id
+			WHERE d.company_id = $1 AND COALESCE(d.branch_id, c.branch_id) = ANY($2::uuid[])
+		`, companyID, allowedBranches).Scan(&totalDetections)
+		_ = h.db.QueryRow(c.Context(), `
+			SELECT COUNT(*) FROM detections d
+			LEFT JOIN cameras c ON d.camera_id = c.id
+			WHERE d.company_id = $1 AND d.is_read = false AND COALESCE(d.branch_id, c.branch_id) = ANY($2::uuid[])
+		`, companyID, allowedBranches).Scan(&unreadDetections)
+		_ = h.db.QueryRow(c.Context(), `
+			SELECT COUNT(c.id) FROM cameras c 
+			JOIN branches b ON c.branch_id = b.id 
+			WHERE b.company_id = $1 AND c.status = 'active' AND c.branch_id = ANY($2::uuid[])
+		`, companyID, allowedBranches).Scan(&activeCameras)
+	} else {
+		_ = h.db.QueryRow(c.Context(), `SELECT COUNT(*) FROM detections WHERE company_id = $1`, companyID).Scan(&totalDetections)
+		_ = h.db.QueryRow(c.Context(), `SELECT COUNT(*) FROM detections WHERE company_id = $1 AND is_read = false`, companyID).Scan(&unreadDetections)
+		_ = h.db.QueryRow(c.Context(), `
+			SELECT COUNT(c.id) FROM cameras c 
+			JOIN branches b ON c.branch_id = b.id 
+			WHERE b.company_id = $1 AND c.status = 'active'`, companyID).Scan(&activeCameras)
+	}
 	_ = h.db.QueryRow(c.Context(), `SELECT COUNT(*) FROM ai_services WHERE is_active = true`).Scan(&activeServices)
 
 	return c.JSON(fiber.Map{

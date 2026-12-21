@@ -2,11 +2,13 @@ package camera
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/rased/api/pkg/middleware"
 )
 
 type Camera struct {
@@ -67,10 +69,17 @@ func (h *Handler) List(c *fiber.Ctx) error {
 	`
 	var args []interface{}
 	args = append(args, companyID)
+	idx := 2
 
 	if branchID != "" {
-		query += ` AND c.branch_id = $2`
+		query += fmt.Sprintf(` AND c.branch_id = $%d`, idx)
 		args = append(args, branchID)
+		idx++
+	}
+	if allowedBranches := middleware.AllowedBranches(c); len(allowedBranches) > 0 {
+		query += fmt.Sprintf(` AND c.branch_id = ANY($%d::uuid[])`, idx)
+		args = append(args, allowedBranches)
+		idx++
 	}
 	query += ` ORDER BY c.created_at DESC`
 
@@ -118,6 +127,9 @@ func (h *Handler) Create(c *fiber.Ctx) error {
 
 	if validBranchID == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"success": false, "error": "No branch found for this company"})
+	}
+	if !middleware.IsBranchAllowed(c, validBranchID) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"success": false, "error": "ليس لديك صلاحية إدارة كاميرات هذا الفرع"})
 	}
 	req.BranchID = validBranchID
 

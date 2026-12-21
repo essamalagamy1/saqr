@@ -6,9 +6,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { MODEL_DEFS, MODELS_DIR, isValidModelKey, requireAuth, runStudioInfer, sha256File } from '@/lib/training-server';
 
 export async function POST(req: NextRequest) {
-  const auth = await requireAuth(req);
+  const auth = await requireAuth(req, false, 'training.run');
   if (!auth.ok) {
-    return NextResponse.json({ success: false, error: 'غير مصرح بالدخول' }, { status: 401 });
+    return NextResponse.json({ success: false, error: auth.error || 'غير مصرح بالدخول' }, { status: auth.status || 401 });
   }
 
   let tmpPath = '';

@@ -15,6 +15,8 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { PermissionGuard } from '@/components/auth/permission-guard';
+import { usePermissions } from '@/components/auth/permission-context';
 
 interface AIServiceModel {
   id?: string;
@@ -30,7 +32,9 @@ interface AIServiceModel {
   isActive: boolean;
 }
 
-export default function AIServicesPage() {
+function AIServicesContent() {
+  const { can } = usePermissions();
+  const canManage = can('ai_services.manage');
   const [cameras, setCameras] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
@@ -257,22 +261,24 @@ export default function AIServicesPage() {
                   <ChevronLeft className="h-3 w-3" />
                 </Link>
 
-                <button
-                  type="button"
-                  disabled={togglingKey === model.key}
-                  onClick={() => toggleModelActive(model)}
-                  className={`font-mono text-[11px] px-3 py-1 rounded transition border disabled:opacity-50 ${
-                    model.isActive
-                      ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                  }`}
-                >
-                  {togglingKey === model.key
-                    ? 'جاري التحديث...'
-                    : model.isActive
-                    ? 'تعطيل مؤقت'
-                    : 'تفعيل النموذج'}
-                </button>
+                {canManage && (
+                  <button
+                    type="button"
+                    disabled={togglingKey === model.key}
+                    onClick={() => toggleModelActive(model)}
+                    className={`font-mono text-[11px] px-3 py-1 rounded transition border disabled:opacity-50 ${
+                      model.isActive
+                        ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                        : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                    }`}
+                  >
+                    {togglingKey === model.key
+                      ? 'جاري التحديث...'
+                      : model.isActive
+                      ? 'تعطيل مؤقت'
+                      : 'تفعيل النموذج'}
+                  </button>
+                )}
               </div>
             </div>
           );
@@ -290,5 +296,13 @@ export default function AIServicesPage() {
         </p>
       </div>
     </div>
+  );
+}
+
+export default function AIServicesPage() {
+  return (
+    <PermissionGuard permission="ai_services.view">
+      <AIServicesContent />
+    </PermissionGuard>
   );
 }

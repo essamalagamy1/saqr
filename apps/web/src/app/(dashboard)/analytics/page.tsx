@@ -8,6 +8,7 @@ import {
   Camera, Filter, RefreshCw, Loader2, ChevronLeft, AlertCircle
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { PermissionGuard } from '@/components/auth/permission-guard';
 
 interface CameraItem {
   id: string;
@@ -29,7 +30,7 @@ interface DetectionItem {
   metadata?: any;
 }
 
-export default function AnalyticsPage() {
+function AnalyticsContent() {
   const [period, setPeriod] = useState<'today' | '7d' | '30d'>('today');
   const [selectedCameraId, setSelectedCameraId] = useState<string>('all');
   const [exported, setExported] = useState(false);
@@ -493,5 +494,13 @@ export default function AnalyticsPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function AnalyticsPage() {
+  return (
+    <PermissionGuard permission="analytics.view">
+      <AnalyticsContent />
+    </PermissionGuard>
   );
 }
