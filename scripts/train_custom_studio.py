@@ -314,7 +314,7 @@ def parse_results_csv(csv_path: Path) -> tuple[list[dict], dict]:
     return history, final_metrics
 
 
-def prune_old_backups(backups_root: Path, model_key: str, keep: int = 5):
+def prune_old_backups(backups_root: Path, model_key: str, keep: int = 1):
     if not backups_root.exists():
         return
     matching = sorted(
@@ -496,7 +496,7 @@ def main():
             shutil.copy2(prod_pt, backup_dir / "best.pt")
         if prod_onnx.exists():
             shutil.copy2(prod_onnx, backup_dir / cfg["onnx_name"])
-        prune_old_backups(STUDIO_DIR / "backups", model_key, keep=5)
+        prune_old_backups(STUDIO_DIR / "backups", model_key, keep=1)
 
         # Atomic swap into production paths
         atomic_copy(trained_pt, prod_pt)
@@ -524,6 +524,9 @@ def main():
         manifest["models"][model_key] = entry
         atomic_write_json(MANIFEST_FILE, manifest)
         RELOAD_SIGNAL.write_text(now_iso(), encoding="utf-8")
+
+        # Remove bulky intermediate training weights (runs/) to keep only the active model + latest backup
+        shutil.rmtree(job_dir / "runs", ignore_errors=True)
 
         update_job(job_path, {"status": "verifying", "onnxSha256After": sha_after})
         print("[STUDIO] Running AFTER inference on uploaded samples using deployed ONNX...", flush=True)

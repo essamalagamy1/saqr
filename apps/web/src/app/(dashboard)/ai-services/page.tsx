@@ -12,9 +12,12 @@ import {
   Sliders,
   RefreshCw,
   SlidersHorizontal,
-  ChevronLeft
+  ChevronLeft,
+  Upload,
+  Loader2,
+  AlertCircle
 } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, getValidToken, redirectToLogin } from '@/lib/api';
 import { PermissionGuard } from '@/components/auth/permission-guard';
 import { usePermissions } from '@/components/auth/permission-context';
 
@@ -30,6 +33,8 @@ interface AIServiceModel {
   classes: string[];
   activeCamerasCount?: number;
   isActive: boolean;
+  sha256Short?: string | null;
+  updatedAt?: string | null;
 }
 
 function AIServicesContent() {
@@ -38,6 +43,8 @@ function AIServicesContent() {
   const [cameras, setCameras] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<{ type: 'ok' | 'err'; message: string } | null>(null);
 
   const [models, setModels] = useState<AIServiceModel[]>([
     {
@@ -78,19 +85,31 @@ function AIServicesContent() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [cams, dbServices] = await Promise.all([
+      const token = await getValidToken();
+      const [cams, dbServices, diskModelsRes] = await Promise.all([
         api.get<any[]>('/cameras/').catch(() => []),
         api.get<any[]>('/ai-services/').catch(() => []),
+        token
+          ? fetch('/api/ai-services/models/upload', {
+              headers: { Authorization: `Bearer ${token}` },
+              cache: 'no-store',
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null),
       ]);
       const camList = Array.isArray(cams) ? cams : [];
       const serviceList = Array.isArray(dbServices) ? dbServices : [];
+      const diskModels: any[] = Array.isArray(diskModelsRes?.models) ? diskModelsRes.models : [];
       setCameras(camList);
 
       const dbMap = new Map(serviceList.map((s: any) => [s.slug, s]));
+      const diskMap = new Map(diskModels.map((d: any) => [d.key, d]));
 
       setModels((prev) =>
         prev.map((m) => {
           const dbItem: any = dbMap.get(m.key);
+          const diskItem: any = diskMap.get(m.key);
           const count = camList.filter((c: any) => {
             let conf: any = {};
             try {
@@ -108,6 +127,9 @@ function AIServicesContent() {
             id: dbItem?.id,
             isActive: dbItem ? dbItem.is_active : m.isActive,
             activeCamerasCount: count,
+            size: diskItem && diskItem.sizeMB > 0 ? `${diskItem.sizeMB} MB` : m.size,
+            sha256Short: diskItem?.sha256Short || null,
+            updatedAt: diskItem?.updatedAt || null,
           };
         })
       );
@@ -115,6 +137,61 @@ function AIServicesContent() {
       console.error(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleUploadModelFile = async (model: AIServiceModel, file: File | null) => {
+    if (!file || uploadingKey) return;
+    if (!file.name.toLowerCase().endsWith('.onnx')) {
+      setUploadStatus({ type: 'err', message: 'يرجى اختيار ملف بصيغة .onnx فقط.' });
+      return;
+    }
+    const ok = confirm(
+      `هل تريد استبدال ملف المودل "${model.name}" (${model.weights}) بالملف "${file.name}"؟\nسيتم حفظ آخر نسخة احتياطية واحدة فقط وتفعيل المودل الجديد فوراً.`
+    );
+    if (!ok) return;
+
+    setUploadingKey(model.key);
+    setUploadStatus(null);
+    try {
+      const token = await getValidToken();
+      if (!token) {
+        redirectToLogin();
+        return;
+      }
+
+      const fd = new FormData();
+      fd.append('modelKey', model.key);
+      fd.append('file', file);
+
+      const res = await fetch('/api/ai-services/models/upload', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: fd,
+      });
+
+      if (res.status === 401) {
+        redirectToLogin();
+        return;
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'تعذر استبدال ملف المودل.');
+      }
+
+      setUploadStatus({
+        type: 'ok',
+        message: data.message || `تم استبدال مودل ${model.name} بنجاح.`,
+      });
+      await loadData();
+    } catch (err: any) {
+      setUploadStatus({
+        type: 'err',
+        message: err?.message || 'حدث خطأ أثناء رفع ملف المودل.',
+      });
+    } finally {
+      setUploadingKey(null);
     }
   };
 
@@ -183,6 +260,33 @@ function AIServicesContent() {
         </div>
       </div>
 
+      {/* Upload Feedback Banner */}
+      {uploadStatus && (
+        <div
+          className={`flex items-center justify-between gap-2 rounded-lg border px-4 py-3 text-xs ${
+            uploadStatus.type === 'ok'
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+              : 'border-red-500/30 bg-red-500/10 text-red-300'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {uploadStatus.type === 'ok' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+            ) : (
+              <AlertCircle className="h-4 w-4 shrink-0" />
+            )}
+            <span>{uploadStatus.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setUploadStatus(null)}
+            className="text-slate-400 hover:text-white text-[11px]"
+          >
+            إغلاق
+          </button>
+        </div>
+      )}
+
       {/* 3 Dedicated YOLO26 Model Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {models.map((model) => {
@@ -229,6 +333,12 @@ function AIServicesContent() {
                     <span>ملف الأوزان:</span>
                     <span className="text-slate-300">{model.weights} ({model.size})</span>
                   </div>
+                  {model.sha256Short && (
+                    <div className="flex items-center justify-between text-slate-400">
+                      <span>بصمة الإصدار:</span>
+                      <span className="text-slate-300">{model.sha256Short}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-slate-400">
                     <span>الكاميرات المرتبطة:</span>
                     <span className="text-sky-400">{model.activeCamerasCount ?? cameras.length} كاميرا</span>
@@ -252,33 +362,66 @@ function AIServicesContent() {
               </div>
 
               {/* Footer Controls */}
-              <div className="pt-4 mt-4 border-t border-slate-800/80 flex items-center justify-between">
-                <Link
-                  href="/cameras"
-                  className="text-xs text-sky-400 hover:text-sky-300 font-medium flex items-center gap-1"
-                >
-                  <span>ربط بكاميرات محددة</span>
-                  <ChevronLeft className="h-3 w-3" />
-                </Link>
-
+              <div className="pt-4 mt-4 border-t border-slate-800/80 space-y-2.5">
                 {canManage && (
-                  <button
-                    type="button"
-                    disabled={togglingKey === model.key}
-                    onClick={() => toggleModelActive(model)}
-                    className={`font-mono text-[11px] px-3 py-1 rounded transition border disabled:opacity-50 ${
-                      model.isActive
-                        ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                        : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                  <label
+                    className={`w-full flex items-center justify-center gap-2 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 hover:text-white transition ${
+                      uploadingKey ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
                     }`}
                   >
-                    {togglingKey === model.key
-                      ? 'جاري التحديث...'
-                      : model.isActive
-                      ? 'تعطيل مؤقت'
-                      : 'تفعيل النموذج'}
-                  </button>
+                    {uploadingKey === model.key ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>جاري التحقق والاستبدال...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>استبدال ملف المودل (.onnx)</span>
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept=".onnx"
+                      className="hidden"
+                      disabled={Boolean(uploadingKey)}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] || null;
+                        e.target.value = '';
+                        handleUploadModelFile(model, f);
+                      }}
+                    />
+                  </label>
                 )}
+
+                <div className="flex items-center justify-between">
+                  <Link
+                    href="/cameras"
+                    className="text-xs text-sky-400 hover:text-sky-300 font-medium flex items-center gap-1"
+                  >
+                    <span>ربط بكاميرات محددة</span>
+                    <ChevronLeft className="h-3 w-3" />
+                  </Link>
+
+                  {canManage && (
+                    <button
+                      type="button"
+                      disabled={togglingKey === model.key}
+                      onClick={() => toggleModelActive(model)}
+                      className={`font-mono text-[11px] px-3 py-1 rounded transition border disabled:opacity-50 ${
+                        model.isActive
+                          ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      }`}
+                    >
+                      {togglingKey === model.key
+                        ? 'جاري التحديث...'
+                        : model.isActive
+                        ? 'تعطيل مؤقت'
+                        : 'تفعيل النموذج'}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           );

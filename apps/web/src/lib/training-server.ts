@@ -310,3 +310,12 @@ export function listBackupsForModel(modelKey: ModelKey): string[] {
       return mB - mA;
     });
 }
+
+export function pruneOldBackupsForModel(modelKey: ModelKey, keep = 1): void {
+  const backups = listBackupsForModel(modelKey);
+  for (const oldDir of backups.slice(keep)) {
+    try {
+      fs.rmSync(path.join(BACKUPS_DIR, oldDir), { recursive: true, force: true });
+    } catch {}
+  }
+}
