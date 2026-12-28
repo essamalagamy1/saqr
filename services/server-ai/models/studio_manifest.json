@@ -8,10 +8,12 @@
     },
     "phone": {
       "studioTrained": true,
-      "lastJobId": "cctv_phone_multiscale_v2",
-      "updatedAt": "2026-11-26T10:42:07.038727+00:00",
-      "sha256": "e3bc7d6165baea01d2c4900d225be4744d6cf5b1cd8805c290d26f2eecb7a9fe",
-      "backupDir": "storage/training_studio/backups/phone_pre_cctv_upgrade",
+      "lastJobId": "phone_v3_external",
+      "source": "manual_upload",
+      "uploadedFileName": "phone_v3.onnx",
+      "updatedAt": "2026-12-28T14:06:14.390Z",
+      "sha256": "315f46f6b0c89e801f6ae1c35074d1cc6521715f94248d66bba8f6a77d419f0c",
+      "backupDir": "storage/training_studio/backups/phone_1798466774_pre_v3",
       "phoneMode": "custom_only",
       "conf": 0.58
     }
