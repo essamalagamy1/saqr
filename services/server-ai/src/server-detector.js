@@ -4,6 +4,7 @@
 
 const AIEngine = require('./ai-engine');
 const DetectionPipeline = require('./detection-pipeline');
+const { parseRoiPolygon, applyRoiMaskToFrame, filterByRoi } = require('./roi-filter');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -227,12 +228,24 @@ class ServerDetector {
             liveFrames += 1;
 
             const activeModels = parseActiveModels(cam);
-            const { detections, persons, frameWidth, frameHeight } = await this.ai.detect(frameData.buffer, activeModels);
+            const roiPolygon = parseRoiPolygon(cam);
+            const inferenceBuffer = roiPolygon
+              ? await applyRoiMaskToFrame(frameData.buffer, roiPolygon)
+              : frameData.buffer;
+
+            const rawResult = await this.ai.detect(inferenceBuffer, activeModels);
+            const fw = rawResult.frameWidth || 1280;
+            const fh = rawResult.frameHeight || 720;
+            const detections = roiPolygon
+              ? filterByRoi(rawResult.detections, fw, fh, roiPolygon)
+              : rawResult.detections;
+            const persons = roiPolygon
+              ? filterByRoi(rawResult.persons, fw, fh, roiPolygon)
+              : rawResult.persons;
+
             if (!detections || detections.length === 0) continue;
             detectionsFound += detections.length;
 
-            const fw = frameWidth || 1280;
-            const fh = frameHeight || 720;
             const events = this.pipeline.evaluateDetections(
               { ...cam, activeModels },
               detections,

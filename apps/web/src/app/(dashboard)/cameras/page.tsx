@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Camera, Plus, Video, Trash2, Power, CheckCircle, Clock, RefreshCw, Loader2, AlertCircle, Search, Radio, ShieldCheck, Download, Building2, Sliders, Brain, ChefHat, DoorOpen, Users, Smartphone, ShieldAlert, Sparkles, Check, Pencil } from 'lucide-react';
+import { Camera, Plus, Video, Trash2, Power, CheckCircle, Clock, RefreshCw, Loader2, AlertCircle, Search, Radio, ShieldCheck, Download, Building2, Sliders, Brain, ChefHat, DoorOpen, Users, Smartphone, ShieldAlert, Sparkles, Check, Pencil, Crosshair } from 'lucide-react';
 import { api } from '@/lib/api';
 import { PermissionGuard } from '@/components/auth/permission-guard';
 import { usePermissions } from '@/components/auth/permission-context';
+import { RoiZoneModal } from '@/components/cameras/roi-zone-modal';
 
 interface CameraItem {
   id: string;
@@ -58,7 +59,18 @@ function CamerasContent() {
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [selectedCamForRoi, setSelectedCamForRoi] = useState<CameraItem | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const hasRoiZone = (cam: CameraItem): boolean => {
+    if (!cam.config) return false;
+    try {
+      const cfg = typeof cam.config === 'string' ? JSON.parse(cam.config) : cam.config;
+      return Array.isArray(cfg?.roi_polygon) && cfg.roi_polygon.length >= 3;
+    } catch {
+      return false;
+    }
+  };
   const [error, setError] = useState('');
 
   // Agent Sync States
@@ -209,7 +221,17 @@ function CamerasContent() {
       if (enabledServices.includes('gloves')) activeModels.push('gloves');
       if (enabledServices.includes('phone_usage') || enabledServices.includes('phone')) activeModels.push('phone');
 
+      let existingCfg: Record<string, any> = {};
+      try {
+        if (selectedCamForAi.config) {
+          existingCfg = typeof selectedCamForAi.config === 'string'
+            ? JSON.parse(selectedCamForAi.config)
+            : selectedCamForAi.config;
+        }
+      } catch {}
+
       const configPayload = {
+        ...existingCfg,
         role: currentRole,
         enabled_services: enabledServices,
         activeModels,
@@ -871,6 +893,20 @@ function CamerasContent() {
                               >
                                 <Pencil className="h-3.5 w-3.5" />
                                 <span className="text-[10px]">تعديل</span>
+                              </button>
+                              <button
+                                onClick={() => setSelectedCamForRoi(cam)}
+                                title="تحديد منطقة الرصد (ROI) على صورة الكاميرا"
+                                className={`p-1.5 rounded-lg border transition-colors flex items-center gap-1 font-bold px-2.5 ${
+                                  hasRoiZone(cam)
+                                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
+                                    : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-emerald-300 hover:border-emerald-500/40'
+                                }`}
+                              >
+                                <Crosshair className="h-3.5 w-3.5" />
+                                <span className="text-[10px]">
+                                  {hasRoiZone(cam) ? 'منطقة مفعّلة' : 'منطقة الرصد'}
+                                </span>
                               </button>
                               <button
                                 onClick={() => openAiConfigModal(cam)}
@@ -1732,6 +1768,17 @@ function CamerasContent() {
             </div>
           </div>
         </div>
+      )}
+      {selectedCamForRoi && (
+        <RoiZoneModal
+          camera={selectedCamForRoi}
+          onClose={() => setSelectedCamForRoi(null)}
+          onSaved={(cameraId, updatedConfig) => {
+            setCameras((prev) =>
+              prev.map((c) => (c.id === cameraId ? { ...c, config: updatedConfig } : c))
+            );
+          }}
+        />
       )}
     </div>
   );
