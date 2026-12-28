@@ -90,7 +90,8 @@ if has_change '^apps/web/'; then
     echo "   → تثبيت الحزم المحدثة (npm install)..."
     npm install --no-audit --no-fund
   fi
-  echo "   → إيقاف saqr-ai مؤقتاً لتسريع البناء وتحرير المعالج..."
+  echo "   → تنظيف أي عملية بناء قديمة معلّقة وإيقاف saqr-ai مؤقتاً..."
+  pkill -f "next build" 2>/dev/null || true
   AI_WAS_STOPPED=false
   resume_ai() {
     if [ "$AI_WAS_STOPPED" = "true" ]; then
