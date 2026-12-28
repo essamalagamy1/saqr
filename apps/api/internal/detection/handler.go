@@ -395,6 +395,32 @@ func (h *Handler) Ingest(c *fiber.Ctx) error {
 	})
 }
 
+// MarkAllAsRead marks all unread detections as read (scoped to allowed branches if restricted)
+func (h *Handler) MarkAllAsRead(c *fiber.Ctx) error {
+	companyID := c.Locals("company_id").(string)
+	allowedBranches := middleware.AllowedBranches(c)
+
+	var err error
+	if len(allowedBranches) > 0 {
+		_, err = h.db.Exec(c.Context(), `
+			UPDATE detections d
+			SET is_read = true
+			WHERE d.company_id = $1
+			  AND d.is_read = false
+			  AND COALESCE(d.branch_id, (SELECT branch_id FROM cameras WHERE id = d.camera_id)) = ANY($2::uuid[])
+		`, companyID, allowedBranches)
+	} else {
+		_, err = h.db.Exec(c.Context(), `
+			UPDATE detections SET is_read = true WHERE company_id = $1 AND is_read = false
+		`, companyID)
+	}
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"success": false, "error": err.Error()})
+	}
+
+	return c.JSON(fiber.Map{"success": true, "message": "تم تحديد جميع الإشعارات كمقروءة"})
+}
+
 // MarkAsRead marks a detection as read
 func (h *Handler) MarkAsRead(c *fiber.Ctx) error {
 	id := c.Params("id")
@@ -645,7 +671,7 @@ func (h *Handler) Stats(c *fiber.Ctx) error {
 	companyID := c.Locals("company_id").(string)
 	allowedBranches := middleware.AllowedBranches(c)
 
-	var totalDetections, unreadDetections, activeCameras, activeServices int
+	var totalDetections, unreadDetections, unreadNotifications, activeCameras, activeServices int
 
 	if len(allowedBranches) > 0 {
 		_ = h.db.QueryRow(c.Context(), `
@@ -662,6 +688,13 @@ func (h *Handler) Stats(c *fiber.Ctx) error {
 			  AND COALESCE(d.branch_id, c.branch_id) = ANY($2::uuid[])
 		`, companyID, allowedBranches).Scan(&unreadDetections)
 		_ = h.db.QueryRow(c.Context(), `
+			SELECT COUNT(*) FROM detections d
+			LEFT JOIN cameras c ON d.camera_id = c.id
+			WHERE d.company_id = $1
+			  AND d.is_read = false
+			  AND COALESCE(d.branch_id, c.branch_id) = ANY($2::uuid[])
+		`, companyID, allowedBranches).Scan(&unreadNotifications)
+		_ = h.db.QueryRow(c.Context(), `
 			SELECT COUNT(c.id) FROM cameras c 
 			JOIN branches b ON c.branch_id = b.id 
 			WHERE b.company_id = $1 AND c.status = 'active' AND c.branch_id = ANY($2::uuid[])
@@ -675,6 +708,10 @@ func (h *Handler) Stats(c *fiber.Ctx) error {
 			  AND is_acknowledged = false
 		`, companyID).Scan(&unreadDetections)
 		_ = h.db.QueryRow(c.Context(), `
+			SELECT COUNT(*) FROM detections
+			WHERE company_id = $1 AND is_read = false
+		`, companyID).Scan(&unreadNotifications)
+		_ = h.db.QueryRow(c.Context(), `
 			SELECT COUNT(c.id) FROM cameras c 
 			JOIN branches b ON c.branch_id = b.id 
 			WHERE b.company_id = $1 AND c.status = 'active'`, companyID).Scan(&activeCameras)
@@ -684,10 +721,11 @@ func (h *Handler) Stats(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{
 		"success": true,
 		"data": fiber.Map{
-			"total_detections":  totalDetections,
-			"unread_detections": unreadDetections,
-			"active_cameras":    activeCameras,
-			"active_services":   activeServices,
+			"total_detections":     totalDetections,
+			"unread_detections":    unreadDetections,
+			"unread_notifications": unreadNotifications,
+			"active_cameras":       activeCameras,
+			"active_services":      activeServices,
 		},
 	})
 }

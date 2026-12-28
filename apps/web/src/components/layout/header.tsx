@@ -37,6 +37,7 @@ export function Header({ onToggleMobileNav }: HeaderProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [notificationsList, setNotificationsList] = useState<LiveAlert[]>([]);
+  const [markingAllRead, setMarkingAllRead] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -69,25 +70,41 @@ export function Header({ onToggleMobileNav }: HeaderProps) {
   };
 
   useEffect(() => {
-    api.get<any>('/detections/stats').then((data) => {
-      if (data && typeof data.unread_detections === 'number') {
-        setUnreadCount(data.unread_detections);
-      }
-    }).catch(() => {});
-
-    // Poll recent alerts cleanly
-    const pollAlerts = async () => {
+    const fetchStatsAndAlerts = async () => {
       try {
-        const dets = await api.get<any[]>('/detections/?limit=5');
+        const [stats, dets] = await Promise.all([
+          api.get<any>('/detections/stats').catch(() => null),
+          api.get<any[]>('/detections/?limit=5').catch(() => []),
+        ]);
+        if (stats) {
+          const count =
+            typeof stats.unread_notifications === 'number'
+              ? stats.unread_notifications
+              : (typeof stats.unread_detections === 'number' ? stats.unread_detections : 0);
+          setUnreadCount(count);
+        }
         if (Array.isArray(dets)) {
           setNotificationsList(dets.slice(0, 5));
         }
       } catch {}
     };
-    pollAlerts();
-    const interval = setInterval(pollAlerts, 15000);
+    fetchStatsAndAlerts();
+    const interval = setInterval(fetchStatsAndAlerts, 15000);
     return () => clearInterval(interval);
   }, []);
+
+  const handleMarkAllRead = async () => {
+    if (markingAllRead) return;
+    setMarkingAllRead(true);
+    try {
+      await api.patch('/detections/read-all', {});
+      setUnreadCount(0);
+    } catch (err) {
+      console.error('Failed to mark all notifications as read:', err);
+    } finally {
+      setMarkingAllRead(false);
+    }
+  };
 
   const handleLogout = () => {
     clearAuthSession();
@@ -142,15 +159,28 @@ export function Header({ onToggleMobileNav }: HeaderProps) {
 
           {showNotifications && (
             <div className="absolute left-0 mt-2 w-80 sm:w-96 rounded-lg border border-slate-800 bg-[#0d131f] p-3 shadow-xl z-50">
-              <div className="flex items-center justify-between border-b border-slate-800/80 pb-2 mb-2">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-2 mb-2">
                 <span className="text-xs font-bold text-white">آخر التنبيهات الميدانية</span>
-                <Link
-                  href="/detections"
-                  onClick={() => setShowNotifications(false)}
-                  className="text-[11px] text-sky-400 hover:text-sky-300 font-medium"
-                >
-                  عرض السجل بالكامل
-                </Link>
+                <div className="flex items-center gap-2.5">
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleMarkAllRead}
+                      disabled={markingAllRead}
+                      className="inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 transition"
+                    >
+                      <Check className="h-3 w-3" />
+                      <span>{markingAllRead ? 'جاري...' : 'جعل الكل مقروء'}</span>
+                    </button>
+                  )}
+                  <Link
+                    href="/detections"
+                    onClick={() => setShowNotifications(false)}
+                    className="text-[11px] text-sky-400 hover:text-sky-300 font-medium"
+                  >
+                    عرض الكل
+                  </Link>
+                </div>
               </div>
 
               {notificationsList.length === 0 ? (

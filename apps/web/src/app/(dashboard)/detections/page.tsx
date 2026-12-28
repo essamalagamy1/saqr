@@ -452,6 +452,8 @@ function DetectionsContent() {
   const [selectedReviewStatus, setSelectedReviewStatus] = useState<'all' | 'unreviewed' | 'verified_positive' | 'false_positive'>(initialStatus);
   const [selectedDate, setSelectedDate] = useState<string>(() => (initialStatus === 'unreviewed' ? '' : getTodayLocalDate()));
   const [searchQuery, setSearchQuery] = useState(initialSearch);
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 30;
   const [isLive, setIsLive] = useState(false);
   
   // Single Detection Inspection & Zoom/Pan State
@@ -553,8 +555,8 @@ function DetectionsContent() {
       }
       if (activeStatus && activeStatus !== 'all') {
         qs.set('feedback', activeStatus);
-        qs.set('limit', '300');
       }
+      qs.set('limit', '1000');
       const queryStr = qs.toString();
       const detectionsEndpoint = queryStr ? `/detections/?${queryStr}` : '/detections/';
 
@@ -738,6 +740,42 @@ function DetectionsContent() {
       return true;
     });
   }, [detections, selectedService, selectedCamera, selectedBranch, selectedReviewStatus, searchQuery]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedService, selectedCamera, selectedBranch, selectedReviewStatus, selectedDate, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredDetections.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStartIndex = (safePage - 1) * PAGE_SIZE;
+  const paginatedDetections = useMemo(
+    () => filteredDetections.slice(pageStartIndex, pageStartIndex + PAGE_SIZE),
+    [filteredDetections, pageStartIndex]
+  );
+
+  const goToPage = (page: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, page));
+    setCurrentPage(clamped);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const pageNumbers = useMemo(() => {
+    const pages: Array<number | '...'> = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i++) pages.push(i);
+      return pages;
+    }
+    pages.push(1);
+    if (safePage > 3) pages.push('...');
+    const start = Math.max(2, safePage - 1);
+    const end = Math.min(totalPages - 1, safePage + 1);
+    for (let i = start; i <= end; i++) pages.push(i);
+    if (safePage < totalPages - 2) pages.push('...');
+    pages.push(totalPages);
+    return pages;
+  }, [safePage, totalPages]);
 
   return (
     <div className="space-y-6">
@@ -1168,7 +1206,8 @@ function DetectionsContent() {
             <p className="text-xs text-slate-600">سيتم ظهور أي رصد جديد يتم التقاطه بواسطة وكيل الذكاء الاصطناعي هنا فوراً</p>
           </div>
         ) : (
-          filteredDetections.map((item, index) => {
+          paginatedDetections.map((item, index) => {
+            const globalIndex = pageStartIndex + index;
             const details = getDetectionDetails(item.type, item.severity);
             const boxes = parseBoundingBoxes(item.bounding_boxes, item.type, item.confidence);
 
@@ -1262,7 +1301,7 @@ function DetectionsContent() {
                     {/* Bottom Watermark Overlay */}
                     <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between pointer-events-none">
                       <span className="bg-slate-950/85 text-[10px] text-slate-300 font-bold px-2 py-0.5 rounded border border-slate-800">
-                        Today #{index + 1}
+                        #{globalIndex + 1}
                       </span>
                       <span className="bg-slate-950/85 text-[10px] font-mono px-2 py-0.5 rounded border border-slate-800 flex items-center gap-1.5">
                         <span className="text-amber-400 font-bold flex items-center gap-1">
@@ -1411,6 +1450,64 @@ function DetectionsContent() {
           })
         )}
       </div>
+
+      {/* Pagination Bar (30 detections per page) */}
+      {!loading && filteredDetections.length > PAGE_SIZE && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border border-slate-800/90 bg-[#0d131f] px-4 py-3 text-xs">
+          <div className="text-slate-400">
+            عرض{' '}
+            <span className="font-mono font-bold text-white">{pageStartIndex + 1}</span>
+            {' - '}
+            <span className="font-mono font-bold text-white">
+              {Math.min(pageStartIndex + PAGE_SIZE, filteredDetections.length)}
+            </span>{' '}
+            من أصل{' '}
+            <span className="font-mono font-bold text-amber-400">{filteredDetections.length}</span>{' '}
+            رصد (30 لكل صفحة)
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap justify-center">
+            <button
+              type="button"
+              onClick={() => goToPage(safePage - 1)}
+              disabled={safePage <= 1}
+              className="rounded-md border border-slate-700 bg-slate-900 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
+            >
+              السابق
+            </button>
+
+            {pageNumbers.map((p, i) =>
+              p === '...' ? (
+                <span key={`ellipsis-${i}`} className="px-2 text-slate-500">
+                  ...
+                </span>
+              ) : (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => goToPage(p)}
+                  className={`min-w-[32px] rounded-md border px-2.5 py-1.5 font-mono font-semibold transition ${
+                    p === safePage
+                      ? 'border-sky-500 bg-sky-600 text-white'
+                      : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700 hover:bg-slate-800'
+                  }`}
+                >
+                  {p}
+                </button>
+              )
+            )}
+
+            <button
+              type="button"
+              onClick={() => goToPage(safePage + 1)}
+              disabled={safePage >= totalPages}
+              className="rounded-md border border-slate-700 bg-slate-900 px-3 py-1.5 font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
+            >
+              التالي
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Single Detection Inspection & Deep Zoom Modal */}
       {inspectItem && (

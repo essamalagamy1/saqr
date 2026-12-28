@@ -93,6 +93,7 @@ func SetupRoutes(app *fiber.App, db *pgxpool.Pool, redisClient *redis.Client, no
 	detectGroup.Get("/stats", middleware.RequireAnyPermission("dashboard.view", "detections.view", "analytics.view", "live.view"), detectHandler.Stats)
 	detectGroup.Get("/storage/stats", middleware.RequireAnyPermission("detections.view", "analytics.view"), detectHandler.StorageStats)
 	detectGroup.Post("/storage/process-tiers", middleware.RequirePermission("detections.delete"), detectHandler.ProcessTiers)
+	detectGroup.Patch("/read-all", middleware.RequireAnyPermission("detections.view", "detections.review", "dashboard.view"), detectHandler.MarkAllAsRead)
 	detectGroup.Patch("/:id/read", middleware.RequirePermission("detections.review"), detectHandler.MarkAsRead)
 	detectGroup.Patch("/:id/acknowledge", middleware.RequirePermission("detections.review"), detectHandler.Acknowledge)
 	detectGroup.Patch("/:id/pin", middleware.RequirePermission("detections.review"), detectHandler.Pin)
