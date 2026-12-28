@@ -17,7 +17,7 @@ class DetectionPipeline {
     this.cameraLastAlert = new Map(); // `${camId}_${violationType}` -> timestamp (trackId-independent floor cooldown)
     this.defaultCooldownMs = 90000; // 90s default cooldown between repeated alerts
     this.staticSpotCooldownMs = 300000; // 5 min cooldown when repeating near same spot (even if trackId changes)
-    this.consensusWindowMs = 35000; // 35s window for multi-frame temporal verification across multi-camera sweeps
+    this.consensusWindowMs = 480000; // 8 min window so multi-camera CPU sweeps (~3-5 min each) can confirm across sweeps
   }
 
   /**
@@ -81,7 +81,7 @@ class DetectionPipeline {
     history.push({ ts: now, cx, cy, score });
     this.recentHits.set(alertKey, history);
 
-    if (score < 0.72 && history.length < 2) {
+    if (score < 0.55 && history.length < 2) {
       return false;
     }
 
