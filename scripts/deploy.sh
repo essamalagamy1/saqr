@@ -90,9 +90,24 @@ if has_change '^apps/web/'; then
     echo "   → تثبيت الحزم المحدثة (npm install)..."
     npm install --no-audit --no-fund
   fi
+  echo "   → إيقاف saqr-ai مؤقتاً لتسريع البناء وتحرير المعالج..."
+  AI_WAS_STOPPED=false
+  resume_ai() {
+    if [ "$AI_WAS_STOPPED" = "true" ]; then
+      pm2 start saqr-ai >/dev/null 2>&1 || pm2 restart saqr-ai --update-env >/dev/null 2>&1 || true
+      AI_WAS_STOPPED=false
+    fi
+  }
+  trap resume_ai EXIT
+  if pm2 describe saqr-ai >/dev/null 2>&1; then
+    pm2 stop saqr-ai >/dev/null 2>&1 || true
+    AI_WAS_STOPPED=true
+  fi
   echo "   → بناء نسخة الإنتاج (npm run build)..."
-  SNAPSHOT_STORAGE_DIR="$SNAPSHOT_DIR" npm run build
+  NODE_OPTIONS="--max-old-space-size=3072" SNAPSHOT_STORAGE_DIR="$SNAPSHOT_DIR" npm run build
   SNAPSHOT_STORAGE_DIR="$SNAPSHOT_DIR" pm2 restart saqr-web --update-env
+  resume_ai
+  trap - EXIT
   echo "✅ تم تحديث saqr-web."
 fi
 
