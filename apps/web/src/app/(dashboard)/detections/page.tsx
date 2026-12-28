@@ -460,6 +460,17 @@ function DetectionsContent() {
   
   // Single Detection Inspection & Zoom/Pan State
   const [inspectItem, setInspectItem] = useState<DetectionItem | null>(null);
+  const [showModelInput, setShowModelInput] = useState(false);
+
+  const getModelInputUrl = (item: DetectionItem | null): string => {
+    if (!item || !item.metadata) return '';
+    try {
+      const meta = typeof item.metadata === 'string' ? JSON.parse(item.metadata) : item.metadata;
+      return typeof meta?.model_input_url === 'string' ? meta.model_input_url : '';
+    } catch {
+      return '';
+    }
+  };
   const [zoomLevel, setZoomLevel] = useState(1);
   const [panPosition, setPanPosition] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
@@ -522,6 +533,7 @@ function DetectionsContent() {
 
   const openInspect = (item: DetectionItem) => {
     setInspectItem(item);
+    setShowModelInput(false);
     resetZoom();
     setShowBoundingBoxes(true);
   };
@@ -1757,7 +1769,35 @@ function DetectionsContent() {
                 >
                   {showBoundingBoxes ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                 </button>
+
+                {getModelInputUrl(inspectItem) && (
+                  <>
+                    <div className="w-px h-4 bg-slate-700 mx-0.5" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowModelInput((prev) => !prev);
+                        resetZoom();
+                      }}
+                      className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                        showModelInput
+                          ? 'bg-purple-500/25 text-purple-200 border border-purple-400/40'
+                          : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                      }`}
+                      title="التبديل بين الصورة الأصلية والصورة الفعلية التي دخلت للمودل بعد قناع الـ ROI والقصّ"
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                      <span>{showModelInput ? 'الصورة الأصلية' : 'ما رآه المودل'}</span>
+                    </button>
+                  </>
+                )}
               </div>
+
+              {showModelInput && getModelInputUrl(inspectItem) && (
+                <div className="absolute top-4 left-4 z-20 rounded-lg border border-purple-500/40 bg-purple-950/90 px-3 py-1.5 text-[11px] font-semibold text-purple-200 backdrop-blur-md shadow-lg pointer-events-none">
+                  الصورة الفعلية التي دخلت للمودل (640×640 بعد قناع الـ ROI والقصّ)
+                </div>
+              )}
 
               {/* Zoom & Navigation Hint */}
               <div className="absolute bottom-3 left-4 z-20 flex items-center gap-1.5 rounded-lg bg-black/80 px-2.5 py-1 text-[11px] text-slate-400 border border-slate-800/80 backdrop-blur-sm pointer-events-none">
@@ -1775,7 +1815,11 @@ function DetectionsContent() {
               >
                 {inspectItem.snapshot_url ? (
                   <img
-                    src={getCleanSnapshotUrl(inspectItem.snapshot_url)}
+                    src={
+                      showModelInput && getModelInputUrl(inspectItem)
+                        ? getCleanSnapshotUrl(getModelInputUrl(inspectItem))
+                        : getCleanSnapshotUrl(inspectItem.snapshot_url)
+                    }
                     alt={inspectItem.type}
                     draggable={false}
                     className="max-h-[66vh] w-auto max-w-full object-contain block mx-auto select-none pointer-events-none"
@@ -1788,7 +1832,7 @@ function DetectionsContent() {
                 )}
 
                 {/* Accurate Bounding Box Overlay */}
-                {showBoundingBoxes && (() => {
+                {!showModelInput && showBoundingBoxes && (() => {
                   const boxes = parseBoundingBoxes(inspectItem.bounding_boxes, inspectItem.type, inspectItem.confidence);
                   const inverseScale = 1 / Math.max(zoomLevel, 1);
                   return boxes.map((box, idx) => {

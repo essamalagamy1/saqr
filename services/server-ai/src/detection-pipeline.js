@@ -176,6 +176,7 @@ class DetectionPipeline {
             boundingBoxes: items.slice(0, 2).map(v =>
               this.toPercentBox(v.box, v.label, v.color, v.score, fw, fh)
             ),
+            inputCrop: topViolation.inputCrop || null,
             metadata: {
               model: 'face_mask',
               status: topViolation.status,
@@ -206,6 +207,7 @@ class DetectionPipeline {
             boundingBoxes: topHands.map(h =>
               this.toPercentBox(h.box, h.label || 'يد بدون قفازات', h.color, h.score, fw, fh)
             ),
+            inputCrop: topBareHand.inputCrop || null,
             metadata: {
               model: 'gloves',
               status: 'BARE_HAND_VIOLATION',
@@ -235,6 +237,7 @@ class DetectionPipeline {
             boundingBoxes: items.slice(0, 2).map(p =>
               this.toPercentBox(p.box, p.label, p.color, p.score, fw, fh)
             ),
+            inputCrop: topPhone.inputCrop || null,
             metadata: {
               model: 'phone',
               status: 'PHONE_DETECTED',

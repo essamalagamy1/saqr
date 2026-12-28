@@ -110,6 +110,28 @@ class ServerDetector {
     });
   }
 
+  async buildModelInputBuffer(inferenceBuffer, inputCrop) {
+    try {
+      let pipeline = sharp(inferenceBuffer);
+      if (inputCrop && inputCrop.width >= 16 && inputCrop.height >= 16) {
+        const meta = await sharp(inferenceBuffer).metadata();
+        const mw = meta.width || 1280;
+        const mh = meta.height || 720;
+        const left = Math.max(0, Math.min(mw - 16, Math.round(inputCrop.left || 0)));
+        const top = Math.max(0, Math.min(mh - 16, Math.round(inputCrop.top || 0)));
+        const width = Math.max(16, Math.min(mw - left, Math.round(inputCrop.width)));
+        const height = Math.max(16, Math.min(mh - top, Math.round(inputCrop.height)));
+        pipeline = pipeline.extract({ left, top, width, height });
+      }
+      return await pipeline
+        .resize(640, 640, { fit: 'contain', background: { r: 114, g: 114, b: 114 } })
+        .jpeg({ quality: 88 })
+        .toBuffer();
+    } catch {
+      return inferenceBuffer;
+    }
+  }
+
   async uploadSnapshot(frameBuffer, cameraId) {
     try {
       const res = await fetch(`${WEB_BASE}/api/cameras/snapshot`, {
@@ -260,6 +282,15 @@ class ServerDetector {
 
             const snapshotUrl = await this.uploadSnapshot(frameData.buffer, cam.id);
             for (const ev of events) {
+              let modelInputUrl = '';
+              try {
+                const modelInputBuf = await this.buildModelInputBuffer(inferenceBuffer, ev.inputCrop);
+                modelInputUrl = await this.uploadSnapshot(
+                  modelInputBuf,
+                  `${cam.id}_minput_${ev.metadata?.model || 'ai'}`
+                );
+              } catch {}
+
               await this.postDetection(cam, {
                 type: ev.type,
                 severity: ev.severity,
@@ -267,7 +298,11 @@ class ServerDetector {
                 boundingBoxes: ev.boundingBoxes,
                 snapshotUrl,
                 serviceSlug: ev.serviceSlug,
-                metadata: ev.metadata
+                metadata: {
+                  ...(ev.metadata || {}),
+                  ...(modelInputUrl ? { model_input_url: modelInputUrl, model_input_cropped: Boolean(ev.inputCrop) } : {}),
+                  roi_applied: Boolean(roiPolygon)
+                }
               });
             }
           } catch (camErr) {

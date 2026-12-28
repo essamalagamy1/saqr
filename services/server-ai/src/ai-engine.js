@@ -785,6 +785,7 @@ class AIEngine {
         }
       }
 
+      const isCropped = offsetX > 0 || offsetY > 0 || (fullW && origW < fullW) || (fullH && origH < fullH);
       candidates.push({
         model: modelKey,
         classId,
@@ -794,7 +795,8 @@ class AIEngine {
         isViolation: meta.isViolation,
         color: meta.color,
         score,
-        box: [x1, y1, x2, y2]
+        box: [x1, y1, x2, y2],
+        inputCrop: isCropped ? { left: offsetX, top: offsetY, width: origW, height: origH } : null
       });
     }
 
