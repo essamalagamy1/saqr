@@ -27,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       server: ${{ steps.filter.outputs.server }}
+      web: ${{ steps.filter.outputs.web }}
       desktop: ${{ steps.filter.outputs.desktop }}
     steps:
       - uses: actions/checkout@v4
@@ -43,6 +44,9 @@ jobs:
               - 'services/server-ai/**'
               - 'scripts/deploy.sh'
               - '!apps/web/public/downloads/**'
+            web:
+              - 'apps/web/**'
+              - '!apps/web/public/downloads/**'
             desktop:
               - 'apps/desktop/**'
               - 'apps/web/public/downloads/version.json'
@@ -53,6 +57,42 @@ jobs:
     if: ${{ needs.detect-changes.outputs.server == 'true' || github.event.inputs.force_deploy_all == 'true' }}
     runs-on: ubuntu-latest
     steps:
+      - name: سحب الكود لبناء الواجهة على GitHub
+        if: ${{ needs.detect-changes.outputs.web == 'true' || github.event.inputs.force_deploy_all == 'true' }}
+        uses: actions/checkout@v4
+
+      - name: إعداد Node.js 22 (مع الكاش)
+        if: ${{ needs.detect-changes.outputs.web == 'true' || github.event.inputs.force_deploy_all == 'true' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: بناء واجهة الويب (Next.js) على سيرفر GitHub السريع
+        if: ${{ needs.detect-changes.outputs.web == 'true' || github.event.inputs.force_deploy_all == 'true' }}
+        working-directory: apps/web
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          npm run build
+          tar -czf /tmp/web-next.tar.gz .next
+
+      - name: رفع حزمة .next الجاهزة إلى السيرفر عبر SCP
+        if: ${{ needs.detect-changes.outputs.web == 'true' || github.event.inputs.force_deploy_all == 'true' }}
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER || 'smartoperation' }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT || 22 }}
+          SERVER_PATH: ${{ vars.SERVER_PATH || '/home/smartoperation/htdocs/smartoperation.tech' }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          scp -i ~/.ssh/id_deploy -P "$SERVER_PORT" -o StrictHostKeyChecking=no /tmp/web-next.tar.gz "$SERVER_USER@$SERVER_HOST:$SERVER_PATH/apps/web/.next.tar.gz"
+
       - name: تنفيذ سكريبت التحديث الذكي عبر SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -61,8 +101,8 @@ jobs:
           port: ${{ secrets.SERVER_PORT || 22 }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script_stop: true
-          command_timeout: 15m
-          envs: FORCE_ALL,DB_PASSWORD
+          command_timeout: 10m
+          envs: FORCE_ALL,DB_PASSWORD,PREBUILT_WEB
           script: |
             export SAQR_DIR="${{ vars.SERVER_PATH || '/home/smartoperation/htdocs/smartoperation.tech' }}"
             cd "$SAQR_DIR"
@@ -72,6 +112,7 @@ jobs:
         env:
           FORCE_ALL: ${{ github.event.inputs.force_deploy_all || 'false' }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          PREBUILT_WEB: ${{ (needs.detect-changes.outputs.web == 'true' || github.event.inputs.force_deploy_all == 'true') && 'true' || 'false' }}
 
   build-desktop-win:
     name: 💻 بناء ورفع تطبيق الويندوز (Edge Agent)

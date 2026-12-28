@@ -90,26 +90,39 @@ if has_change '^apps/web/'; then
     echo "   → تثبيت الحزم المحدثة (npm install)..."
     npm install --no-audit --no-fund
   fi
-  echo "   → تنظيف أي عملية بناء قديمة معلّقة وإيقاف saqr-ai مؤقتاً..."
-  pkill -f "next build" 2>/dev/null || true
-  AI_WAS_STOPPED=false
-  resume_ai() {
-    if [ "$AI_WAS_STOPPED" = "true" ]; then
-      pm2 start saqr-ai >/dev/null 2>&1 || pm2 restart saqr-ai --update-env >/dev/null 2>&1 || true
-      AI_WAS_STOPPED=false
+
+  if [ "${PREBUILT_WEB:-false}" = "true" ] && [ -f "$PROJECT_DIR/apps/web/.next.tar.gz" ]; then
+    echo "   → استلام حزمة .next الجاهزة من GitHub Actions (بدون ضغط على السيرفر)..."
+    rm -rf .next_new .next_old
+    mkdir -p .next_new
+    tar -xzf .next.tar.gz -C .next_new --strip-components=1
+    [ -d .next ] && mv .next .next_old
+    mv .next_new .next
+    rm -rf .next_old .next.tar.gz
+    SNAPSHOT_STORAGE_DIR="$SNAPSHOT_DIR" pm2 restart saqr-web --update-env
+    echo "✅ تم تحديث saqr-web في ثوانٍ (Prebuilt)."
+  else
+    echo "   → تنظيف أي عملية بناء قديمة معلّقة وإيقاف saqr-ai مؤقتاً..."
+    pkill -f "next build" 2>/dev/null || true
+    AI_WAS_STOPPED=false
+    resume_ai() {
+      if [ "$AI_WAS_STOPPED" = "true" ]; then
+        pm2 start saqr-ai >/dev/null 2>&1 || pm2 restart saqr-ai --update-env >/dev/null 2>&1 || true
+        AI_WAS_STOPPED=false
+      fi
+    }
+    trap resume_ai EXIT
+    if pm2 describe saqr-ai >/dev/null 2>&1; then
+      pm2 stop saqr-ai >/dev/null 2>&1 || true
+      AI_WAS_STOPPED=true
     fi
-  }
-  trap resume_ai EXIT
-  if pm2 describe saqr-ai >/dev/null 2>&1; then
-    pm2 stop saqr-ai >/dev/null 2>&1 || true
-    AI_WAS_STOPPED=true
+    echo "   → بناء نسخة الإنتاج (npm run build)..."
+    NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS="--max-old-space-size=3072" SNAPSHOT_STORAGE_DIR="$SNAPSHOT_DIR" npm run build
+    SNAPSHOT_STORAGE_DIR="$SNAPSHOT_DIR" pm2 restart saqr-web --update-env
+    resume_ai
+    trap - EXIT
+    echo "✅ تم تحديث saqr-web."
   fi
-  echo "   → بناء نسخة الإنتاج (npm run build)..."
-  NODE_OPTIONS="--max-old-space-size=3072" SNAPSHOT_STORAGE_DIR="$SNAPSHOT_DIR" npm run build
-  SNAPSHOT_STORAGE_DIR="$SNAPSHOT_DIR" pm2 restart saqr-web --update-env
-  resume_ai
-  trap - EXIT
-  echo "✅ تم تحديث saqr-web."
 fi
 
 # 5) Server AI Engine

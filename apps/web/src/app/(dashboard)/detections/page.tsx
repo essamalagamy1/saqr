@@ -448,6 +448,8 @@ function DetectionsContent() {
   const [loading, setLoading] = useState(true);
   const [selectedService, setSelectedService] = useState('all');
   const [selectedCamera, setSelectedCamera] = useState('all');
+  const [cameraSearchQuery, setCameraSearchQuery] = useState('');
+  const [cameraDropdownOpen, setCameraDropdownOpen] = useState(false);
   const [selectedBranch, setSelectedBranch] = useState('all');
   const [selectedReviewStatus, setSelectedReviewStatus] = useState<'all' | 'unreviewed' | 'verified_positive' | 'false_positive'>(initialStatus);
   const [selectedDate, setSelectedDate] = useState<string>(() => (initialStatus === 'unreviewed' ? '' : getTodayLocalDate()));
@@ -717,7 +719,11 @@ function DetectionsContent() {
       if (selectedService === 'gloves' && !(t.includes('glove') || t.includes('قفاز') || t.includes('قفازات') || t.includes('bare_hand'))) return false;
       if (selectedService === 'phone' && !(t.includes('phone') || t.includes('هاتف') || t.includes('جوال'))) return false;
 
-      if (selectedCamera !== 'all' && d.camera_name !== selectedCamera) return false;
+      if (selectedCamera !== 'all') {
+        const matchById = d.camera_id && d.camera_id === selectedCamera;
+        const matchByName = d.camera_name === selectedCamera;
+        if (!matchById && !matchByName) return false;
+      }
       if (selectedBranch !== 'all' && d.branch_name !== selectedBranch) return false;
 
       if (selectedReviewStatus === 'unreviewed') {
@@ -760,6 +766,25 @@ function DetectionsContent() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
+
+  const filteredCameraOptions = useMemo(() => {
+    const q = cameraSearchQuery.trim().toLowerCase();
+    return cameras.filter((c) => {
+      if (selectedBranch !== 'all' && c.branch_name && c.branch_name !== selectedBranch) {
+        return false;
+      }
+      if (!q) return true;
+      const name = String(c.name || '').toLowerCase();
+      const branch = String(c.branch_name || '').toLowerCase();
+      const ip = String(c.dvr_ip || '').toLowerCase();
+      return name.includes(q) || branch.includes(q) || ip.includes(q);
+    });
+  }, [cameras, selectedBranch, cameraSearchQuery]);
+
+  const selectedCameraObj = useMemo(
+    () => cameras.find((c) => c.id === selectedCamera || c.name === selectedCamera) || null,
+    [cameras, selectedCamera]
+  );
 
   const pageNumbers = useMemo(() => {
     const pages: Array<number | '...'> = [];
@@ -1087,7 +1112,10 @@ function DetectionsContent() {
             <label className="block text-[11px] font-semibold text-slate-400 mb-1">الفرع</label>
             <select 
               value={selectedBranch}
-              onChange={(e) => setSelectedBranch(e.target.value)}
+              onChange={(e) => {
+                setSelectedBranch(e.target.value);
+                setSelectedCamera('all');
+              }}
               className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-slate-200 focus:outline-none focus:border-sky-500"
             >
               <option value="all">جميع الفروع</option>
@@ -1097,18 +1125,107 @@ function DetectionsContent() {
             </select>
           </div>
 
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-400 mb-1">الكاميرا</label>
-            <select 
-              value={selectedCamera}
-              onChange={(e) => setSelectedCamera(e.target.value)}
-              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-slate-200 focus:outline-none focus:border-sky-500"
+          <div className="relative">
+            <label className="block text-[11px] font-semibold text-slate-400 mb-1">الكاميرا (بحث واختيار)</label>
+            <button
+              type="button"
+              onClick={() => setCameraDropdownOpen((o) => !o)}
+              className="w-full flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-right text-slate-200 hover:border-slate-700 focus:outline-none focus:border-sky-500 transition"
             >
-              <option value="all">جميع الكاميرات (All Cameras)</option>
-              {cameras.map(c => (
-                <option key={c.id} value={c.name}>{c.name}</option>
-              ))}
-            </select>
+              <span className="truncate">
+                {selectedCamera === 'all'
+                  ? `جميع الكاميرات (${filteredCameraOptions.length})`
+                  : selectedCameraObj
+                    ? `${selectedCameraObj.name}${selectedCameraObj.branch_name ? ` — ${selectedCameraObj.branch_name}` : ''}`
+                    : selectedCamera}
+              </span>
+              <span className="flex items-center gap-1 shrink-0">
+                {selectedCamera !== 'all' && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedCamera('all');
+                      setCameraSearchQuery('');
+                    }}
+                    title="إلغاء تحديد الكاميرا"
+                    className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                  >
+                    <X className="h-3 w-3" />
+                  </span>
+                )}
+                <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform ${cameraDropdownOpen ? 'rotate-180' : ''}`} />
+              </span>
+            </button>
+
+            {cameraDropdownOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onClick={() => setCameraDropdownOpen(false)}
+                />
+                <div className="absolute right-0 left-0 mt-1.5 z-40 rounded-lg border border-slate-700 bg-[#0b1120] shadow-2xl overflow-hidden">
+                  <div className="p-2 border-b border-slate-800">
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute right-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
+                      <input
+                        type="text"
+                        autoFocus
+                        value={cameraSearchQuery}
+                        onChange={(e) => setCameraSearchQuery(e.target.value)}
+                        placeholder="ابحث باسم الكاميرا أو الفرع..."
+                        className="w-full rounded-md border border-slate-700 bg-slate-950 py-1.5 pr-8 pl-2.5 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div className="max-h-60 overflow-y-auto py-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCamera('all');
+                        setCameraDropdownOpen(false);
+                      }}
+                      className={`w-full px-3 py-2 text-right text-xs flex items-center justify-between hover:bg-slate-800/70 transition ${
+                        selectedCamera === 'all' ? 'bg-sky-500/15 text-sky-300 font-semibold' : 'text-slate-200'
+                      }`}
+                    >
+                      <span>جميع الكاميرات</span>
+                      <span className="font-mono text-[10px] text-slate-400">{filteredCameraOptions.length}</span>
+                    </button>
+                    {filteredCameraOptions.length === 0 ? (
+                      <div className="px-3 py-4 text-center text-[11px] text-slate-500">
+                        لا توجد كاميرا مطابقة للبحث
+                      </div>
+                    ) : (
+                      filteredCameraOptions.map((c) => {
+                        const isSelected = selectedCamera === c.id || selectedCamera === c.name;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedCamera(c.id);
+                              setCameraDropdownOpen(false);
+                            }}
+                            className={`w-full px-3 py-2 text-right text-xs flex items-center justify-between gap-2 hover:bg-slate-800/70 transition ${
+                              isSelected ? 'bg-sky-500/15 text-sky-300 font-semibold' : 'text-slate-200'
+                            }`}
+                          >
+                            <span className="truncate">{c.name}</span>
+                            {c.branch_name && (
+                              <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-amber-300">
+                                {c.branch_name}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           <div>
