@@ -16,7 +16,8 @@ import {
   X,
   Radio,
   Sparkles,
-  UserCog
+  UserCog,
+  Server
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
@@ -118,6 +119,12 @@ export function Sidebar({ isOpen = false, onClose }: SidebarProps) {
           href: '/supervisors',
           icon: UserCog,
           permission: 'users.view',
+        },
+        {
+          label: 'إدارة ومراقبة السيرفر',
+          href: '/server',
+          icon: Server,
+          permission: 'server.manage',
         },
       ],
     },

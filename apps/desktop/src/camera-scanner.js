@@ -10,42 +10,57 @@ class CameraScanner {
   }
 
   /**
-   * Detect all local active IPv4 subnets
+   * Check whether an IPv4 address belongs to a standard RFC1918 local LAN
+   * (excludes Radmin VPN 26.x.x.x, Hamachi 25.x.x.x, Tailscale 100.64.x.x, APIPA 169.254.x.x, etc.)
+   */
+  isPrivateLanIp(ip) {
+    const parts = String(ip || '').split('.').map(Number);
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n) || n < 0 || n > 255)) return false;
+    if (parts[0] === 192 && parts[1] === 168) return true;
+    if (parts[0] === 10) return true;
+    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+    return false;
+  }
+
+  /**
+   * Detect all real local active IPv4 LAN subnets (excluding VPNs & virtual adapters)
    */
   getLocalSubnets() {
     const interfaces = os.networkInterfaces();
     const subnets = [];
+    const seenIps = new Set();
+
+    const excludedKeywords = [
+      'docker', 'br-', 'veth', 'vmnet', 'virtual', 'vethernet', 'hyper-v', 'wsl',
+      'radmin', 'vpn', 'tailscale', 'zerotier', 'hamachi', 'wireguard', 'openvpn',
+      'nordlynx', 'anyconnect', 'tap-', 'tun', 'bluetooth', 'teredo', 'isatap', 'loopback'
+    ];
 
     for (const [name, addrs] of Object.entries(interfaces)) {
       const lower = name.toLowerCase();
-      if (
-        lower.startsWith('docker') ||
-        lower.startsWith('br-') ||
-        lower.startsWith('veth') ||
-        lower.startsWith('vmnet') ||
-        lower.includes('virtual') ||
-        lower.includes('vethernet') ||
-        lower.includes('hyper-v') ||
-        lower.includes('wsl')
-      ) {
+      if (excludedKeywords.some(kw => lower.includes(kw))) {
         continue;
       }
       for (const a of addrs) {
         if (a.family === 'IPv4' && !a.internal) {
-          if (a.address.startsWith('169.254.') || a.address.startsWith('127.')) {
+          if (!this.isPrivateLanIp(a.address) || seenIps.has(a.address)) {
             continue;
           }
+          seenIps.add(a.address);
           const parts = a.address.split('.');
-          if (parts.length === 4) {
-            subnets.push({
-              ip: a.address,
-              prefix: parts.slice(0, 3).join('.'),
-              broadcast: `${parts.slice(0, 3).join('.')}.255`
-            });
-          }
+          subnets.push({
+            interfaceName: name,
+            ip: a.address,
+            prefix: parts.slice(0, 3).join('.'),
+            broadcast: `${parts.slice(0, 3).join('.')}.255`,
+            priority: parts[0] === '192' && parts[1] === '168' ? 1 : (parts[0] === '10' ? 2 : 3)
+          });
         }
       }
     }
+
+    // Prioritize 192.168.x.x LANs first
+    subnets.sort((a, b) => a.priority - b.priority);
     return subnets;
   }
 
@@ -178,54 +193,80 @@ class CameraScanner {
     };
 
     const subnets = this.getLocalSubnets();
-    let sadpSocket = null;
+    const sadpSockets = [];
+    const onvifSockets = [];
     const sadpMsg = Buffer.from(
       '<?xml version="1.0" encoding="utf-8"?>' +
       '<Probe><Uuid>A250CA24-A61F-4E7B-9F27-4638F064E7A9</Uuid><Types>inquiry</Types></Probe>'
     );
 
+    // Bind one UDP socket per real LAN interface so VPNs (Radmin, Tailscale, etc.)
+    // never hijack multicast discovery packets on Windows.
+    const bindTargets = subnets.length > 0
+      ? subnets.map(s => ({ bindIp: s.ip, broadcast: s.broadcast, prefix: s.prefix }))
+      : [{ bindIp: undefined, broadcast: '255.255.255.255', prefix: null }];
+
     try {
-      // 1. Run SADP (Hikvision / EZVIZ)
+      // 1. Run SADP (Hikvision / EZVIZ) bound explicitly to each LAN interface
       const sadpPromise = new Promise(resolve => {
         try {
-          sadpSocket = dgram.createSocket('udp4');
-          sadpSocket.bind(0, () => {
+          for (const target of bindTargets) {
             try {
-              sadpSocket.setBroadcast(true);
+              const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+              sadpSockets.push({ sock, prefix: target.prefix });
 
-              const sendProbes = () => {
+              sock.on('error', (err) => {
+                console.warn(`[SCANNER] SADP socket error (${target.bindIp || 'any'}):`, err.message);
+              });
+
+              sock.on('message', (msg, rinfo) => {
                 try {
-                  // Multicast
-                  sadpSocket.send(sadpMsg, 37020, '239.255.255.250');
-                  // Subnet broadcasts
-                  for (const sub of subnets) {
-                    if (sub.broadcast) {
-                      sadpSocket.send(sadpMsg, 37020, sub.broadcast);
-                    }
-                  }
+                  const text = msg.toString('utf-8');
+                  const ipMatch = text.match(/<IPv4Address>([^<]+)<\/IPv4Address>/i);
+                  const modelMatch = text.match(/<(?:DeviceDescription|model)>([^<]+)<\//i);
+                  const ip = ipMatch ? ipMatch[1].trim() : rinfo.address;
+                  const model = modelMatch ? modelMatch[1].trim() : 'EZVIZ/Hikvision';
+
+                  addDeviceOrChannels(ip, model, 'Hikvision / EZVIZ', text, 554);
                 } catch {}
+              });
+
+              const onBound = () => {
+                try {
+                  sock.setBroadcast(true);
+                  if (target.bindIp) {
+                    try { sock.setMulticastInterface(target.bindIp); } catch {}
+                    try { sock.setMulticastTTL(2); } catch {}
+                  }
+
+                  const sendProbes = () => {
+                    try {
+                      sock.send(sadpMsg, 37020, '239.255.255.250');
+                      if (target.broadcast) {
+                        sock.send(sadpMsg, 37020, target.broadcast);
+                      }
+                      sock.send(sadpMsg, 37020, '255.255.255.255');
+                    } catch {}
+                  };
+
+                  // Send 3 probe bursts at 0ms, 350ms, and 700ms to overcome Wi-Fi packet drops
+                  sendProbes();
+                  setTimeout(sendProbes, 350);
+                  setTimeout(sendProbes, 700);
+                } catch (err) {
+                  console.warn('[SCANNER] SADP init error:', err.message);
+                }
               };
 
-              // Send 3 probe bursts at 0ms, 300ms, and 600ms to overcome Wi-Fi packet drops
-              sendProbes();
-              setTimeout(sendProbes, 300);
-              setTimeout(sendProbes, 600);
+              if (target.bindIp) {
+                sock.bind(0, target.bindIp, onBound);
+              } else {
+                sock.bind(0, onBound);
+              }
             } catch (err) {
-              console.warn('[SCANNER] SADP init error:', err.message);
+              console.warn('[SCANNER] SADP create error:', err.message);
             }
-          });
-
-          sadpSocket.on('message', (msg, rinfo) => {
-            try {
-              const text = msg.toString('utf-8');
-              const ipMatch = text.match(/<IPv4Address>([^<]+)<\/IPv4Address>/i);
-              const modelMatch = text.match(/<(?:DeviceDescription|model)>([^<]+)<\//i);
-              const ip = ipMatch ? ipMatch[1].trim() : rinfo.address;
-              const model = modelMatch ? modelMatch[1].trim() : 'EZVIZ/Hikvision';
-
-              addDeviceOrChannels(ip, model, 'Hikvision / EZVIZ', text, 554);
-            } catch {}
-          });
+          }
 
           setTimeout(() => {
             resolve();
@@ -238,39 +279,59 @@ class CameraScanner {
       // 2. Run ONVIF WS-Discovery (Dahua, Uniview, Axis, Generic ONVIF)
       const onvifPromise = new Promise(resolve => {
         try {
-          const socket = dgram.createSocket('udp4');
-          socket.bind(0, () => {
-            try {
-              socket.setBroadcast(true);
-              const onvifProbe = Buffer.from(
-                '<?xml version="1.0" encoding="UTF-8"?>' +
-                '<e:Envelope xmlns:e="http://www.w3.org/2003/05/soap-envelope" xmlns:w="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" xmlns:dn="http://www.onvif.org/ver10/network/wsdl">' +
-                '<e:Header><w:MessageID>uuid:84ede3de-7dec-11d0-c360-f01234567890</w:MessageID><w:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To><w:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</w:Action></e:Header>' +
-                '<e:Body><d:Probe><d:Types>dn:NetworkVideoTransmitter</d:Types></d:Probe></e:Body></e:Envelope>'
-              );
-              // Send to multicast
-              socket.send(onvifProbe, 3702, '239.255.255.250');
-              // Send to subnet broadcasts
-              for (const sub of subnets) {
-                if (sub.broadcast) {
-                  socket.send(onvifProbe, 3702, sub.broadcast);
-                }
-              }
-            } catch (err) {
-              console.warn('[SCANNER] ONVIF send error:', err.message);
-            }
-          });
+          const onvifProbe = Buffer.from(
+            '<?xml version="1.0" encoding="UTF-8"?>' +
+            '<e:Envelope xmlns:e="http://www.w3.org/2003/05/soap-envelope" xmlns:w="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" xmlns:dn="http://www.onvif.org/ver10/network/wsdl">' +
+            '<e:Header><w:MessageID>uuid:84ede3de-7dec-11d0-c360-f01234567890</w:MessageID><w:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To><w:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</w:Action></e:Header>' +
+            '<e:Body><d:Probe><d:Types>dn:NetworkVideoTransmitter</d:Types></d:Probe></e:Body></e:Envelope>'
+          );
 
-          socket.on('message', (msg, rinfo) => {
-            const ip = rinfo.address;
-            const alreadyHas = Array.from(found.keys()).some(k => k === ip || k.startsWith(`${ip}_`));
-            if (!alreadyHas) {
-              addDeviceOrChannels(ip, `ONVIF (${ip})`, 'ONVIF Camera', '', 554);
-            }
-          });
+          for (const target of bindTargets) {
+            try {
+              const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+              onvifSockets.push(socket);
+
+              socket.on('error', () => {});
+
+              socket.on('message', (msg, rinfo) => {
+                const ip = rinfo.address;
+                const alreadyHas = Array.from(found.keys()).some(k => k === ip || k.startsWith(`${ip}_`));
+                if (!alreadyHas) {
+                  addDeviceOrChannels(ip, `ONVIF (${ip})`, 'ONVIF Camera', '', 554);
+                }
+              });
+
+              const onBound = () => {
+                try {
+                  socket.setBroadcast(true);
+                  if (target.bindIp) {
+                    try { socket.setMulticastInterface(target.bindIp); } catch {}
+                    try { socket.setMulticastTTL(2); } catch {}
+                  }
+                  const sendOnvif = () => {
+                    try {
+                      socket.send(onvifProbe, 3702, '239.255.255.250');
+                      if (target.broadcast) {
+                        socket.send(onvifProbe, 3702, target.broadcast);
+                      }
+                    } catch {}
+                  };
+                  sendOnvif();
+                  setTimeout(sendOnvif, 400);
+                } catch (err) {
+                  console.warn('[SCANNER] ONVIF send error:', err.message);
+                }
+              };
+
+              if (target.bindIp) {
+                socket.bind(0, target.bindIp, onBound);
+              } else {
+                socket.bind(0, onBound);
+              }
+            } catch {}
+          }
 
           setTimeout(() => {
-            try { socket.close(); } catch {}
             resolve();
           }, 2400);
         } catch {
@@ -294,18 +355,23 @@ class CameraScanner {
       const uniquePrefixes = [...new Set(subnets.map(s => s.prefix))];
 
       for (const prefix of uniquePrefixes) {
+        const matchingSadp = sadpSockets.find(s => s.prefix === prefix) || sadpSockets[0];
         for (let i = 1; i <= 254; i++) {
           const targetIp = `${prefix}.${i}`;
           sweepTasks.push(async () => {
-            // Check RTSP port 554, or Hikvision SDK port 8000
+            // Check RTSP (554 / 5540), Hikvision SDK (8000), and Dahua SDK (37777)
             const isOpen554 = await checkPort(targetIp, 554, 750);
             const isOpen8000 = !isOpen554 ? await checkPort(targetIp, 8000, 750) : false;
+            const isOpen37777 = (!isOpen554 && !isOpen8000) ? await checkPort(targetIp, 37777, 650) : false;
+            const isOpen5540 = (!isOpen554 && !isOpen8000 && !isOpen37777) ? await checkPort(targetIp, 5540, 650) : false;
 
-            if (isOpen554 || isOpen8000) {
+            if (isOpen554 || isOpen8000 || isOpen37777 || isOpen5540) {
+              const detectedRtspPort = isOpen5540 ? 5540 : 554;
+
               // Immediately send direct UNICAST SADP UDP probe to targetIp:37020
-              if (sadpSocket) {
+              if (matchingSadp?.sock) {
                 try {
-                  sadpSocket.send(sadpMsg, 37020, targetIp);
+                  matchingSadp.sock.send(sadpMsg, 37020, targetIp);
                 } catch {}
               }
 
@@ -316,11 +382,13 @@ class CameraScanner {
               if (isapiXml) {
                 const modelMatch = isapiXml.match(/<(?:model|DeviceDescription)>([^<]+)<\//i);
                 const model = modelMatch ? modelMatch[1].trim() : `Hikvision (${targetIp})`;
-                addDeviceOrChannels(targetIp, model, 'Hikvision NVR/Camera', isapiXml, 554);
+                addDeviceOrChannels(targetIp, model, 'Hikvision NVR/Camera', isapiXml, detectedRtspPort);
               } else {
                 const alreadyHas = Array.from(found.keys()).some(k => k === targetIp || k.startsWith(`${targetIp}_`));
                 if (!alreadyHas) {
-                  addDeviceOrChannels(targetIp, `RTSP (${targetIp})`, 'RTSP Stream', '', 554);
+                  const brandLabel = isOpen37777 ? 'Dahua DVR/NVR' : 'RTSP Stream';
+                  const nameLabel = isOpen37777 ? `Dahua (${targetIp})` : `RTSP (${targetIp})`;
+                  addDeviceOrChannels(targetIp, nameLabel, brandLabel, '', detectedRtspPort);
                 }
               }
             }
@@ -328,10 +396,10 @@ class CameraScanner {
         }
       }
 
-      // Execute sweep concurrently in batches of 40
+      // Execute sweep concurrently in batches of 32 (gentle on branch Wi-Fi routers)
       const runSweep = async () => {
-        for (let i = 0; i < sweepTasks.length; i += 40) {
-          await Promise.all(sweepTasks.slice(i, i + 40).map(t => t()));
+        for (let i = 0; i < sweepTasks.length; i += 32) {
+          await Promise.all(sweepTasks.slice(i, i + 32).map(t => t()));
         }
       };
 
@@ -340,8 +408,11 @@ class CameraScanner {
 
       return Array.from(found.values());
     } finally {
-      if (sadpSocket) {
-        try { sadpSocket.close(); } catch {}
+      for (const item of sadpSockets) {
+        try { item.sock.close(); } catch {}
+      }
+      for (const sock of onvifSockets) {
+        try { sock.close(); } catch {}
       }
       this.isScanning = false;
     }

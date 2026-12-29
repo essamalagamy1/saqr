@@ -18,7 +18,8 @@ export type PermissionKey =
   | 'training.rollback'
   | 'users.view'
   | 'users.manage'
-  | 'company.manage';
+  | 'company.manage'
+  | 'server.manage';
 
 export interface PermissionDef {
   key: PermissionKey;
@@ -81,6 +82,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { key: 'users.view', label: 'عرض قائمة المشرفين', description: 'مشاهدة حسابات المشرفين وصلاحياتهم' },
       { key: 'users.manage', label: 'إدارة المشرفين والصلاحيات', description: 'إضافة وتعديل وتعطيل وحذف المشرفين وتحديد صلاحياتهم' },
       { key: 'company.manage', label: 'إعدادات الشركة', description: 'تعديل بيانات وإعدادات الشركة العامة' },
+      { key: 'server.manage', label: 'إدارة ومراقبة السيرفر (PM2)', description: 'متابعة حالة السيرفر واللوجات وإعادة تشغيل الخدمات' },
     ],
   },
 ];
