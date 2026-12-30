@@ -78,6 +78,7 @@ if has_change '^apps/api/'; then
   echo "⚙️  3) إعادة بناء وتشغيل Go API..."
   cd "$PROJECT_DIR/apps/api"
   go build -o bin/server ./cmd/server
+  chmod +x bin/server
   pm2 restart saqr-api --update-env
   echo "✅ تم تحديث saqr-api."
 fi
